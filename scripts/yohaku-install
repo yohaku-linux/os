@@ -143,7 +143,7 @@ cat > /mnt/etc/nixos/flake.nix <<NIX
     yohaku.inputs.nixpkgs.follows = "nixpkgs";
     yohaku.inputs.niri-spatial.follows = "niri-spatial";
 
-    niri-spatial.url = "git+https://github.com/niri-spatial/niri?ref=feature/spatial-workspaces";
+    niri-spatial.url = "github:niri-spatial/depth-workspaces";
     niri-spatial.inputs.nixpkgs.follows = "nixpkgs";
   };
 
