@@ -59,7 +59,7 @@
 
 Yohaku Linuxの共通設定は、GitHubから `yohaku.nixosModules.default` として読み込みます。共通設定をローカルへコピーしないため、Yohaku Linuxの更新でユーザーの設定ファイルを上書きしません。ユーザーは `configuration.nix` や `local/` 以下に、自由にNixOSの設定を追加できます。
 
-インストール時点の開発用設定は、Yohaku Linuxの `main` ブランチとNiri Spatialの開発ブランチを参照します。正式なStableリリースはまだありません。
+インストール時点の開発用設定は、Yohaku Linuxの `main` ブランチと、独立リポジトリ `niri-spatial/depth-workspaces` の `main` ブランチを参照します。正式なStableリリースはまだありません。
 
 ## 更新について
 
