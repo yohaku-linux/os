@@ -25,9 +25,9 @@
     {
       # Reusable NixOS module for installed systems and other configurations.
       # The consumer can share its own nixpkgs and niri-spatial lock inputs.
-      nixosModules.default = { pkgs, ... }: {
+      nixosModules.default = { lib, pkgs, ... }: {
         imports = sharedModules;
-        programs.niri.package = niri-spatial.packages.${pkgs.system}.niri;
+        programs.niri.package = lib.mkDefault niri-spatial.packages.${pkgs.system}.niri;
       };
 
       nixosConfigurations.yohaku-live = nixpkgs.lib.nixosSystem {
