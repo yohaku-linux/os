@@ -31,6 +31,8 @@ Yohaku LinuxはNixOSをベースとしたLinuxディストリビューション�
 
 インストール後のユーザー設定は `/etc/nixos/configuration.nix` と `/etc/nixos/local/` 以下で管理します。Yohaku Linuxの更新機能は、これらのファイルを上書きしません。
 
+`system.stateVersion` はマシンごとのNixOS設定に属するため、共通モジュールでは指定しません。インストーラーでは `/etc/nixos/local/system.nix` に設定し、Live ISOではNixOSのインストーラーモジュールが定義する値を使用します。
+
 ## Flakeモジュールの提供
 
 Yohaku Linuxは、共通設定を `nixosModules.default` として公開します。
