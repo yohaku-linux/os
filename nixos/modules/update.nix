@@ -5,9 +5,9 @@ let
     name = "yohaku-update";
     runtimeInputs = with pkgs; [
       coreutils
-      inetutils
       jq
       nix
+      nixos-rebuild-ng
       sudo
     ];
     text = builtins.readFile ../../scripts/yohaku-update;
