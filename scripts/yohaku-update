@@ -14,7 +14,7 @@ fi
 config_dir="${YOHaku_CONFIG_DIR:-/etc/nixos}"
 cd "$config_dir"
 
-for command_name in nix jq nixos-rebuild hostname; do
+for command_name in nix jq nixos-rebuild; do
   command -v "$command_name" >/dev/null 2>&1 || fail "$command_name が見つかりません。"
 done
 
@@ -72,7 +72,7 @@ if latest_nixpkgs="$(get_remote_revision "$nixpkgs_url")"; then
       backup_lock="$(mktemp)"
       cp -p flake.lock "$backup_lock"
       printf '\nNixOSを更新しています。\n'
-      if ! nix flake update nixpkgs || ! nixos-rebuild switch --flake ".#$(hostname)"; then
+      if ! nix flake update nixpkgs || ! nixos-rebuild switch --flake ".#yohaku"; then
         cp -p "$backup_lock" flake.lock
         rm -f "$backup_lock"
         fail 'NixOSの更新に失敗しました。flake.lockを更新前に戻しました。'
