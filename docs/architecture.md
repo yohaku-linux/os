@@ -1,71 +1,81 @@
-# Yohaku Linux architecture
+# Yohaku Linuxのアーキテクチャ
 
-## Current development target
+## 開発方針
 
-Yohaku Linux starts as a NixOS configuration project. The first goal is
-to organize and validate a reusable desktop configuration before adding
-distribution-specific applications, branding, or behavior.
+Yohaku LinuxはNixOSをベースとしたLinuxディストリビューションの開発プロジェクトです。初期段階では、開発者が使用しているNixOSの設定を整理し、再利用できるデスクトップ環境として構成・検証します。
 
-The initial configuration reuses settings from the maintainer's existing
-NixOS setup:
+現在の共通設定は次のとおりです。
 
-- Niri, Ly, Xwayland, and XDG portals
-- Japanese locale, Fcitx5/Mozc, and Japanese fonts
-- Foot, Fuzzel, Waybar, Mako, and selected Wayland utilities
-- NetworkManager, Asia/Tokyo timezone, Nix Flakes, and nix-ld
+- Niri、Ly、Xwayland、XDGポータル
+- 日本語ロケール、Fcitx5・Mozc、日本語フォント
+- Foot、Fuzzel、Waybar、Mako、Wayland関連ツール
+- NetworkManager、Asia/Tokyo、Nix Flakes、nix-ld
+- Niri Spatialの開発ブランチを使った空間ワークスペース対応
 
-An experimental guided installer is part of the development Live image.
-It uses the shared NixOS modules and generates a hardware-specific
-configuration during installation.
+## リポジトリの役割
 
-## Repository boundaries
+- `yohaku-linux/os`：共通NixOSモジュール、開発用Live ISO、インストーラー、Yohakuの管理機能。
+- `nxc-project/nixos-json-controller`：独立して開発するNXCプロジェクト。初期構成には統合しません。
+- `niri-spatial/niri`：空間ワークスペース機能を開発するNiriフォーク。Yohaku Linuxとは独立したプロジェクトとして管理します。
 
-- `yohaku-linux/os`: shared NixOS configuration, optional profiles,
-  development Live image, and its installer.
-- `nxc-project/nixos-json-controller`: independently maintained NXC
-  project. It is not integrated into the initial system configuration.
-- `niri-spatial/depth-workspaces`: independently maintained Niri
-  extension. It is not integrated while it remains under development.
+## 個人設定との境界
 
-## Personal configuration exclusions
+ディストリビューション共通の設定には、次のものを含めません。
 
-The distribution configuration does not copy:
+- 特定PCのハードウェア設定やファイルシステムUUID
+- 開発者個人のユーザーアカウントやホスト名
+- Chrome、VS Code、Obsidian、Vesktopなど個人用アプリケーション
+- Dockerや開発ツールなど、標準デスクトップに必須ではないもの
 
-- machine-specific hardware configuration or filesystem UUIDs
-- the maintainer's personal user account and host name
-- personal application selections such as Chrome, VS Code, Obsidian,
-  and Vesktop into the default image
-- Docker and development tools into the default desktop profile
+開発ツールは任意の `nixos/profiles/developer.nix` に分離しています。
 
-Development tools are kept in the optional
-`nixos/profiles/developer.nix` module.
+インストール後のユーザー設定は `/etc/nixos/configuration.nix` と `/etc/nixos/local/` 以下で管理します。Yohaku Linuxの更新機能は、これらのファイルを上書きしません。
 
-## Current scope
+## Flakeモジュールの提供
 
-There are no Yohaku-specific desktop patches, custom Niri keybindings,
-custom package manager, or branded system identity in this initial stage.
-The objective is to keep the configuration close to upstream NixOS and
-make it easy to understand and test.
+Yohaku Linuxは、共通設定を `nixosModules.default` として公開します。
 
-The first installer deliberately follows the maintainer's existing
-machine layout: UEFI, GPT, a 1 GiB FAT32 EFI System Partition, an ext4
-root partition using the remaining disk space, systemd-boot, and no swap
-partition. It discovers internal non-removable disks automatically:
-a single candidate is selected automatically, while multiple candidates
-are shown for selection. USB-connected and removable disks are excluded.
+利用者の環境では、次の依存関係を別々のFlake入力として管理します。
 
-The installer erases the entire selected disk after an explicit
-confirmation. It creates one normal user account and sets the password
-interactively inside the installed system. It does not yet preserve
-existing partitions, configure encryption, or support dual-boot layouts.
+- `nixpkgs`：NixOS本体とパッケージ
+- `yohaku`：Yohaku Linuxの共通設定と管理機能
+- `niri-spatial`：空間ワークスペース対応Niri
 
-## Next milestones
+Yohaku LinuxのNixOSモジュールは、Niri Spatialのパッケージを標準値として指定します。利用者は自分の設定から別のNiriパッケージに差し替えることもできます。
 
-1. Rebuild and evaluate the Live image with the installer included.
-2. Test automatic disk discovery and installation in QEMU using a
-   separate virtual disk and UEFI firmware.
-3. Verify first boot, Ly login, Niri, Japanese input, networking, and
-   password-authenticated sudo on the installed system.
-4. Test hardware compatibility on physical hardware.
-5. Decide which settings should be common defaults and which should
-   remain optional; then consider installer UX and distribution branding.
+## 更新ポリシー
+
+NixOS・Yohaku Linux・Niri Spatialを独立して更新します。
+
+- NixOSの自動更新はNixOS標準のデフォルト（無効）のままにします。
+- Yohaku Linuxの自動更新は行いません。
+- Niri Spatialの自動更新も行いません。
+- 更新は利用者が手動で実行します。
+- Yohaku Linuxの更新時にはNixpkgsの更新有無を確認し、先にNixOSを更新することをおすすめします。ただし、Yohaku Linuxの更新に必須にはしません。
+- 更新処理は対象のFlake入力だけを進め、ユーザー設定ファイルやディレクトリ構成を変更しません。
+
+詳細は[更新の仕組み](updates.md)を参照してください。
+
+## インストーラーの初期仕様
+
+初版のインストーラーは、開発者が使用するNixOSのディスク構成に合わせています。
+
+- UEFI
+- GPT
+- 1 GiBのFAT32 EFIシステムパーティション
+- 残りの容量を使用するext4ルートパーティション
+- systemd-boot
+- Swapなし
+
+内蔵の固定ディスクを自動検出し、候補が1台なら自動選択、複数台なら一覧から選択します。USB接続およびリムーバブルディスクは候補から除外します。選択したディスクは明示的な確認後に全消去します。
+
+インストール時にはユーザー名とホスト名を設定し、パスワードはシステム構築後に対話的に設定します。ディスク暗号化、既存パーティションの保持、デュアルブートはまだ未対応です。
+
+## 今後のマイルストーン
+
+1. Flakeモジュールとインストーラーを含むLive ISOをビルドする。
+2. 専用の仮想ディスクを使い、QEMUでインストールから初回起動まで検証する。
+3. Lyへのログイン、Niri、日本語入力、ネットワーク、sudoを確認する。
+4. 実機でWi-Fi、音声、Bluetooth、GPUなどの互換性を検証する。
+5. StableリリースとTestingチャンネルを整備する。
+6. ディスク暗号化、Secure Boot、インストーラーの改善を検討する。
