@@ -17,7 +17,4 @@
     "nix-command"
     "flakes"
   ];
-
-  # Preserve the initial NixOS state version when updating nixpkgs.
-  system.stateVersion = lib.mkDefault "26.05";
 }
