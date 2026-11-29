@@ -6,7 +6,7 @@
 
     # Niri Spatial is versioned independently from Nixpkgs and Yohaku.
     niri-spatial = {
-      url = "git+https://github.com/niri-spatial/niri?ref=feature/spatial-workspaces";
+      url = "github:niri-spatial/depth-workspaces";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
