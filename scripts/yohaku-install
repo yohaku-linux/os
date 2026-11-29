@@ -153,6 +153,7 @@ cat > /mnt/etc/nixos/flake.nix <<NIX
 
       modules = [
         yohaku.nixosModules.default
+        yohaku.nixosModules.updater
         ./configuration.nix
       ];
     };
