@@ -1,89 +1,92 @@
-# Installing Yohaku Linux
+# Yohaku Linuxのインストール
 
-The development Live ISO includes an experimental, guided terminal installer.
-It installs the same Niri-based configuration that is used by the Live image.
+開発用Live ISOには、実験段階の対話式インストーラーが含まれています。
+現在のインストーラーはUEFIで起動したx86_64 PCを対象にしています。
 
-## Start the installer
+## インストーラーの起動
 
-1. Boot the Yohaku Linux Live ISO in UEFI mode.
-2. Connect to the internet if the machine is not already online.
-3. Open **Install Yohaku Linux** from Fuzzel, or open Foot and run:
+1. Yohaku LinuxのLive ISOをUEFIモードで起動します。
+2. 必要に応じてネットワークに接続します。
+3. Fuzzelから「Install Yohaku Linux」を起動するか、Footで次のコマンドを実行します。
 
    ```sh
    yohaku-install
    ```
 
-4. The installer discovers internal, non-removable disks and excludes USB-connected disks.
-   - If exactly one eligible disk is found, it is selected automatically.
-   - If multiple eligible disks are found, choose one from the numbered list.
-5. Check the displayed disk name, model, and capacity. The installer proceeds only
-   after the exact disk-erasure confirmation phrase is entered.
-6. Enter the new account name.
-7. When system installation finishes, set the account password interactively.
-8. Remove the installation USB before rebooting.
+4. インストーラーが内蔵の固定ディスクを検出します。
+   - 対象が1台なら自動選択します。
+   - 複数台なら一覧から選択します。
+   - リムーバブルディスクとUSB接続ディスクは候補から除外します。
+5. 表示されたディスク名・モデル・容量を確認します。指定された確認文字列を入力すると、ディスク全体が消去されます。
+6. ユーザー名とホスト名を入力します。
+7. インストール完了後、新しいユーザーのログインパスワードを設定します。
+8. 再起動前にインストールUSBを取り外します。
 
-## Standard disk layout
+## 標準ディスク構成
 
-The initial installer follows the maintainer's existing NixOS layout:
+初版では、開発者が使用しているNixOS環境に合わせた構成を採用します。
 
-- Architecture: `x86_64-linux`
-- Boot mode: UEFI only
-- Partition table: GPT
-- EFI System Partition: 1 GiB, FAT32
-- Root partition: remaining disk space, ext4
-- Bootloader: systemd-boot
-- Swap: none
-- Minimum target disk size: 20 GiB
+- アーキテクチャ：`x86_64-linux`
+- 起動方式：UEFI
+- パーティションテーブル：GPT
+- EFIシステムパーティション：1 GiB / FAT32
+- ルートパーティション：残りの領域 / ext4
+- ブートローダー：systemd-boot
+- Swap：なし
+- インストール先ディスクの最小容量：20 GiB
 
-The entire selected disk is erased and repartitioned. The installer does not
-ask the user to create or resize partitions manually.
+利用者がパーティションを手動で作成・調整する必要はありません。選択したディスク全体を初期化して、この構成を自動作成します。
 
-Removable disks and devices with a USB transport are excluded from automatic
-discovery to reduce the chance of selecting the Live installation media.
-The disk selection is still a destructive operation, so always verify the
-device name, model, and capacity before confirming.
+リムーバブルディスクとUSB接続ディスクは、Live ISO自身を誤って選択しないよう候補から除外します。ただし、接続方式を完全に判別できない外付けストレージもあるため、消去前に表示されるデバイス名・モデル・容量を必ず確認してください。
 
-The installer does not yet support preserving existing partitions, dual-boot,
-disk encryption, Btrfs, custom partition layouts, swap, or Secure Boot.
-Disable Secure Boot in firmware before attempting installation. Do not use
-the installer on a disk containing data you need.
+既存パーティションの保持、デュアルブート、ディスク暗号化、Btrfs、独自パーティション構成、Swap、Secure Bootにはまだ対応していません。Secure BootはUEFI設定で無効にしてください。必要なデータが入っているディスクには使用しないでください。
 
-## User account and password
+## ユーザーアカウント
 
-The installer asks for a username and declares that user as a normal user in
-the installed NixOS configuration. The account belongs to the `wheel` and
-`networkmanager` groups.
+インストーラーでは、ユーザー名とホスト名を設定します。作成したユーザーは通常ユーザーとして登録され、`wheel` と `networkmanager` グループに所属します。
 
-The password is requested only after `nixos-install` has completed. It is set
-inside the target system with `nixos-enter` and `passwd`; it is not written
-to the Nix configuration or committed to this repository. The root password
-prompt is skipped, so the created user account is used for login and
-password-authenticated `sudo`.
+パスワードはNixOSのインストール完了後に `nixos-enter` と `passwd` で設定します。パスワードをNix設定ファイルやGitHubリポジトリに書き込むことはありません。rootのパスワード設定は省略し、作成したユーザーでログインして、必要なときに自分のパスワードでsudoを利用します。
 
-## What is written to the installed system
+## インストール後の設定ファイル
 
-- `/etc/nixos/hardware-configuration.nix` is generated for the target machine.
-- The shared Yohaku modules are copied to
-  `/etc/nixos/yohaku-modules/`.
-- `/etc/nixos/configuration.nix` imports the generated hardware settings and
-  the shared Yohaku modules.
+インストール先の `/etc/nixos/` には、次のファイルを作成します。
 
-This keeps the installed system configurable with the standard NixOS tools,
-while keeping machine-specific hardware settings out of the public repository.
+- `flake.nix` — Nixpkgs、Yohaku Linux、Niri Spatialを独立したFlake入力として定義します。
+- `flake.lock` — インストール時に解決した各入力のリビジョンを固定します。
+- `configuration.nix` — ハードウェア設定と利用者側の設定を読み込みます。
+- `hardware-configuration.nix` — インストール先のPCに合わせて自動生成します。
+- `local/system.nix` — ユーザー名、ホスト名、stateVersionなど、インストール時の個別設定を保持します。
 
-## Test the installation in QEMU
+Yohaku Linuxの共通設定は、GitHubから `yohaku.nixosModules.default` として読み込みます。共通設定をローカルへコピーしないため、Yohaku Linuxの更新でユーザーの設定ファイルを上書きしません。ユーザーは `configuration.nix` や `local/` 以下に、自由にNixOSの設定を追加できます。
 
-Do this test with a separate virtual disk. Never use a physical disk for the
-first installation test.
+インストール時点の開発用設定は、Yohaku Linuxの `main` ブランチとNiri Spatialの開発ブランチを参照します。正式なStableリリースはまだありません。
 
-Create a 40 GiB virtual disk and obtain the OVMF UEFI firmware:
+## 更新について
+
+NixOS本体、Yohaku Linux、Niri Spatialは、それぞれ独立して管理します。自動更新は有効にせず、手動更新を基本とします。
+
+インストール済みシステムでは、Fuzzelの「Yohaku Linuxを更新」または次のコマンドからYohaku Linuxを更新できます。
+
+```sh
+sudo yohaku-update
+```
+
+Yohaku Linuxの更新時にNixpkgs側にも新しいリビジョンがあれば、先にNixOSを更新することをおすすめする案内を表示します。ただし、NixOSの更新は必須ではなく、Yohaku Linuxだけを更新することもできます。
+
+詳しくは[更新の仕組み](updates.md)を参照してください。
+
+## QEMUでインストールをテストする
+
+最初のインストールテストは、必ず専用の仮想ディスクで行ってください。物理ディスクを使ってテストしないでください。
+
+40 GiBの仮想ディスクを作成し、OVMFのUEFIファームウェアを取得します。
 
 ```sh
 nix shell nixpkgs#qemu --command qemu-img create -f qcow2 yohaku-test-disk.qcow2 40G
 OVMF_FD="$(nix build nixpkgs#OVMF.fd --no-link --print-out-paths)/FV/OVMF.fd"
 ```
 
-Boot the Live ISO with the virtual disk attached:
+Live ISOと仮想ディスクを接続して起動します。
 
 ```sh
 ISO="$(find -L result/iso -maxdepth 1 -name '*.iso' -print -quit)"
@@ -103,13 +106,9 @@ nix shell nixpkgs#qemu --command \
   -boot d
 ```
 
-In the Live session, launch **Install Yohaku Linux**. Since the VM has one
-eligible virtual disk, it should be selected automatically. Verify that the
-selected target is the 40 GiB virtual disk before confirming the erase
-operation. Complete the install and choose not to reboot from inside the VM.
+Liveセッションで「Install Yohaku Linux」を起動します。対象ディスクが1台だけなら、40 GiBの仮想ディスクが自動選択されるはずです。選択されたディスクが仮想ディスクであることを確認してから、消去を確定してください。インストールを完了し、VM内では再起動せずに終了します。
 
-Then close QEMU and start the VM again with the same virtual disk, but without
-the ISO. Keep the OVMF firmware enabled:
+QEMUを閉じ、ISOを外して同じ仮想ディスクから起動します。OVMFは引き続き指定します。
 
 ```sh
 nix shell nixpkgs#qemu --command \
@@ -126,9 +125,6 @@ nix shell nixpkgs#qemu --command \
   -boot c
 ```
 
-Verify that the installed system boots, Ly accepts the account password,
-Niri starts, Japanese input works, and `sudo` asks for the user's password.
+インストール済みシステムが起動すること、Lyで設定したパスワードを使ってログインできること、Niriと日本語入力が動作すること、sudoでユーザーのパスワードが求められることを確認します。
 
-The installer has been added to the Live image configuration, but a complete
-install-to-disk and first-boot test is still required before it should be
-considered reliable.
+現在はインストーラーをLive ISOに組み込んだ段階です。ディスクへのインストールから初回起動までの一連のテストが完了するまでは、実機へのインストールに使用しないでください。
