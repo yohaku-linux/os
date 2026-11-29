@@ -2,26 +2,25 @@
 set -Eeuo pipefail
 
 fail() {
-  printf 'Error: %s\n' "$*" >&2
+  printf 'エラー: %s\n' "$*" >&2
   exit 1
 }
 
 if [[ ${EUID} -ne 0 ]]; then
-  command -v sudo >/dev/null 2>&1 || fail 'sudo is required to run the installer.'
+  command -v sudo >/dev/null 2>&1 || fail 'sudo が必要です。'
   exec sudo -- "$0" "$@"
 fi
 
-[[ -d /sys/firmware/efi ]] || fail 'Yohaku Linux currently supports UEFI installation only. Restart the Live ISO in UEFI mode.'
-[[ -d /etc/yohaku/modules ]] || fail 'Yohaku configuration modules are missing from this Live ISO.'
-command -v nixos-install >/dev/null 2>&1 || fail 'nixos-install is not available in this environment.'
-command -v nixos-generate-config >/dev/null 2>&1 || fail 'nixos-generate-config is not available in this environment.'
-command -v nixos-enter >/dev/null 2>&1 || fail 'nixos-enter is not available in this environment.'
+[[ -d /sys/firmware/efi ]] || fail 'Yohaku LinuxのインストールにはUEFI起動が必要です。Live ISOをUEFIモードで起動し直してください。'
+command -v nixos-install >/dev/null 2>&1 || fail 'nixos-install が見つかりません。'
+command -v nixos-generate-config >/dev/null 2>&1 || fail 'nixos-generate-config が見つかりません。'
+command -v nixos-enter >/dev/null 2>&1 || fail 'nixos-enter が見つかりません。'
 
 if mountpoint -q /mnt; then
-  fail '/mnt is already mounted. Unmount the previous installation target before starting again.'
+  fail '/mnt はすでにマウントされています。先に既存のインストール先をアンマウントしてください。'
 fi
 if find /mnt -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null | grep -q .; then
-  fail '/mnt is not empty. Inspect it and clear it before starting the installer.'
+  fail '/mnt が空ではありません。内容を確認してから再実行してください。'
 fi
 
 mapfile -t candidate_disks < <(
@@ -37,72 +36,77 @@ mapfile -t candidate_disks < <(
     '
 )
 
-(( ${#candidate_disks[@]} > 0 )) || fail 'No internal non-removable disks were found. Check the device list with lsblk.'
+(( ${#candidate_disks[@]} > 0 )) || fail 'インストール可能な内蔵ディスクが見つかりません。lsblk で接続状況を確認してください。'
 
 cat <<'INTRO'
 
-Yohaku Linux installer (experimental)
+Yohaku Linux インストーラー（実験版）
 
-The installer uses the standard Yohaku layout:
-  - UEFI boot with GPT
-  - 1 GiB EFI System Partition (FAT32)
-  - Remaining space as the ext4 root filesystem
-  - systemd-boot
-  - No swap partition
+標準のディスク構成:
+  - UEFI / GPT
+  - EFIパーティション: 1 GiB / FAT32
+  - ルートパーティション: 残りすべて / ext4
+  - ブートローダー: systemd-boot
+  - Swap: なし
 
-Removable disks and USB-connected disks are excluded from the target list.
-The selected disk will be erased completely.
+リムーバブルディスクとUSB接続ディスクは候補から除外しています。
+選択したディスクのデータはすべて消去されます。
 
 INTRO
 
 if (( ${#candidate_disks[@]} == 1 )); then
   disk="${candidate_disks[0]}"
-  printf 'One internal disk was found and selected automatically:\n'
+  printf '内蔵ディスクが1台見つかったため、自動選択しました:\n'
   lsblk --nodeps --output NAME,PATH,SIZE,MODEL "$disk"
 else
-  printf 'Select the disk to install Yohaku Linux on:\n\n'
+  printf 'インストール先のディスクを選択してください:\n\n'
   for i in "${!candidate_disks[@]}"; do
     printf '  %d) ' "$((i + 1))"
     lsblk --nodeps --noheadings --output PATH,SIZE,MODEL "${candidate_disks[$i]}"
   done
 
-  printf '\nDisk number: '
+  printf '\nディスク番号: '
   read -r disk_selection
-  [[ "$disk_selection" =~ ^[1-9][0-9]*$ ]] || fail 'Enter one of the listed disk numbers.'
-  (( disk_selection <= ${#candidate_disks[@]} )) || fail 'The selected disk number is out of range.'
+  [[ "$disk_selection" =~ ^[1-9][0-9]*$ ]] || fail '一覧にあるディスク番号を入力してください。'
+  (( disk_selection <= ${#candidate_disks[@]} )) || fail '選択した番号が一覧の範囲外です。'
   disk="${candidate_disks[$((disk_selection - 1))]}"
 fi
 
 disk_type="$(lsblk --nodeps --noheadings --output TYPE "$disk" | xargs)"
-[[ "$disk_type" == 'disk' ]] || fail 'The selected device is not a whole disk.'
+[[ "$disk_type" == 'disk' ]] || fail '選択したデバイスはディスク全体ではありません。'
 
 disk_size="$(blockdev --getsize64 "$disk")"
 minimum_size=$((20 * 1024 * 1024 * 1024))
-(( disk_size >= minimum_size )) || fail 'The selected disk must be at least 20 GiB.'
+(( disk_size >= minimum_size )) || fail 'インストール先のディスクは20 GiB以上必要です。'
 
 mounted_paths="$(lsblk --noheadings --raw --output MOUNTPOINTS "$disk")"
 if grep '[^[:space:]]' <<< "$mounted_paths" >/dev/null; then
-  fail 'The selected disk has mounted filesystems. Unmount them before installing.'
+  fail '選択したディスクにはマウント中のパーティションがあります。アンマウントしてから再実行してください。'
 fi
 
 swap_devices="$(swapon --show --noheadings --raw --output NAME)"
 while IFS= read -r candidate; do
   if grep -Fxq "$candidate" <<< "$swap_devices"; then
-    fail "The selected disk contains active swap: $candidate"
+    fail "選択したディスクには使用中のSwapがあります: $candidate"
   fi
 done < <(lsblk --noheadings --raw --paths --output NAME "$disk")
 
-printf '\nSelected disk (all partitions and data on this disk will be erased):\n'
+printf '\n選択したディスク（このディスク内の全データと全パーティションを消去します）:\n'
 lsblk --output NAME,PATH,SIZE,MODEL,TYPE,MOUNTPOINTS "$disk"
-printf '\nTo continue, type exactly: ERASE %s\n> ' "$disk"
+printf '\n続行するには、次の文字列をそのまま入力してください: ERASE %s\n> ' "$disk"
 read -r confirmation
-[[ "$confirmation" == "ERASE $disk" ]] || fail 'Confirmation did not match. Nothing was changed.'
+[[ "$confirmation" == "ERASE $disk" ]] || fail '確認文字列が一致しません。ディスクは変更していません。'
 
-printf '\nEnter the new account name (lowercase letters, numbers, _ and -): '
+printf '\nユーザー名を入力してください（小文字英字・数字・_・-）: '
 read -r username
-[[ "$username" =~ ^[a-z_][a-z0-9_-]*$ ]] || fail 'Invalid username.'
+[[ "$username" =~ ^[a-z_][a-z0-9_-]*$ ]] || fail 'ユーザー名が正しくありません。'
 
-printf '\nCreating the standard Yohaku partition layout on %s.\n' "$disk"
+printf 'ホスト名を入力してください [yohaku]: '
+read -r host_name
+host_name="${host_name:-yohaku}"
+[[ "$host_name" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail 'ホスト名は小文字英数字とハイフンで指定してください（先頭・末尾は英数字）。'
+
+printf '\n%s にYohaku Linuxの標準パーティションを作成します。\n' "$disk"
 parted --script "$disk" mklabel gpt
 parted --script "$disk" mkpart primary fat32 1MiB 1025MiB
 parted --script "$disk" set 1 esp on
@@ -114,8 +118,8 @@ udevadm settle
 
 esp_part="$(lsblk --noheadings --raw --paths --output NAME,PARTN "$disk" | awk '$2 == 1 { print $1; exit }')"
 root_part="$(lsblk --noheadings --raw --paths --output NAME,PARTN "$disk" | awk '$2 == 2 { print $1; exit }')"
-[[ -b "$esp_part" ]] || fail 'Could not find the EFI partition after partitioning.'
-[[ -b "$root_part" ]] || fail 'Could not find the root partition after partitioning.'
+[[ -b "$esp_part" ]] || fail 'EFIパーティションを確認できません。'
+[[ -b "$root_part" ]] || fail 'ルートパーティションを確認できません。'
 
 mkfs.fat -F 32 -n YOHakuEFI "$esp_part"
 mkfs.ext4 -F -L yohaku "$root_part"
@@ -126,47 +130,77 @@ mkdir -p /mnt/boot
 mount "$esp_part" /mnt/boot
 
 nixos-generate-config --root /mnt
-mkdir -p /mnt/etc/nixos/yohaku-modules
-cp --recursive --dereference /etc/yohaku/modules/. /mnt/etc/nixos/yohaku-modules/
-chmod -R u+rwX /mnt/etc/nixos/yohaku-modules
 
-cat > /mnt/etc/nixos/configuration.nix <<NIX
+mkdir -p /mnt/etc/nixos/local
+cat > /mnt/etc/nixos/flake.nix <<NIX
+{
+  description = "Yohaku Linux installation";
+
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+    yohaku.url = "github:yohaku-linux/os/main";
+    yohaku.inputs.nixpkgs.follows = "nixpkgs";
+    yohaku.inputs.niri-spatial.follows = "niri-spatial";
+
+    niri-spatial.url = "github:niri-spatial/niri/feature/spatial-workspaces";
+    niri-spatial.inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  outputs = { nixpkgs, yohaku, ... }: {
+    nixosConfigurations.${host_name} = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+
+      modules = [
+        yohaku.nixosModules.default
+        ./configuration.nix
+      ];
+    };
+  };
+}
+NIX
+
+cat > /mnt/etc/nixos/configuration.nix <<'NIX'
 { ... }:
 {
   imports = [
     ./hardware-configuration.nix
-    ./yohaku-modules/base.nix
-    ./yohaku-modules/japanese.nix
-    ./yohaku-modules/desktop/niri.nix
-    ./yohaku-modules/desktop/packages.nix
+    ./local/system.nix
   ];
+}
+NIX
 
-  boot.loader.systemd-boot.enable = true;
-  boot.loader.efi.canTouchEfiVariables = true;
-  services.displayManager.defaultSession = "niri";
+cat > /mnt/etc/nixos/local/system.nix <<NIX
+{ ... }:
+{
+  networking.hostName = "${host_name}";
 
   users.mutableUsers = true;
   users.users.${username} = {
     isNormalUser = true;
     extraGroups = [ "wheel" "networkmanager" ];
   };
+
   security.sudo.wheelNeedsPassword = true;
+
+  # Keep the initial state version for this installation.
+  system.stateVersion = "26.05";
 }
 NIX
 
-printf '\nInstalling Yohaku Linux. This requires network access and may take some time.\n'
-nixos-install --root /mnt --no-root-passwd
+printf '\nYohaku Linuxと依存パッケージを取得してインストールします。ネットワーク接続が必要です。\n'
+nixos-install --root /mnt --flake "/mnt/etc/nixos#${host_name}" --no-root-passwd
 
-printf '\nSet the password for %s. The password is written to the installed system, not to the Nix configuration.\n' "$username"
+printf '\nユーザー %s のログインパスワードを設定します。\n' "$username"
 nixos-enter --root /mnt -c "passwd $username"
 
-printf '\nInstallation completed.\n'
-printf 'The installed system will use the account %s.\n' "$username"
-printf 'Remove the installation media before rebooting.\n'
-read -r -p 'Unmount the target and reboot now? [y/N] ' reboot_answer
+printf '\nインストールが完了しました。\n'
+printf 'ユーザー名: %s\nホスト名: %s\n' "$username" "$host_name"
+printf '再起動する前にインストールUSBを取り外してください。\n'
+read -r -p 'アンマウントして再起動しますか？ [y/N] ' reboot_answer
 if [[ "$reboot_answer" =~ ^[Yy]$ ]]; then
   umount -R /mnt
   reboot
 else
-  printf 'The target remains mounted at /mnt. Run: umount -R /mnt\n'
+  printf 'インストール先は /mnt にマウントされたままです。必要に応じて umount -R /mnt を実行してください。\n'
 fi
