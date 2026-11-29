@@ -10,13 +10,13 @@ Yohaku LinuxはNixOSをベースとしたLinuxディストリビューション�
 - 日本語ロケール、Fcitx5・Mozc、日本語フォント
 - Foot、Fuzzel、Waybar、Mako、Wayland関連ツール
 - NetworkManager、Asia/Tokyo、Nix Flakes、nix-ld
-- Niri Spatialの開発ブランチを使った空間ワークスペース対応
+- Niri Spatial（`niri-spatial/depth-workspaces`）を使った空間ワークスペース対応
 
 ## リポジトリの役割
 
 - `yohaku-linux/os`：共通NixOSモジュール、開発用Live ISO、インストーラー、Yohakuの管理機能。
 - `nxc-project/nixos-json-controller`：独立して開発するNXCプロジェクト。初期構成には統合しません。
-- `niri-spatial/niri`：空間ワークスペース機能を開発するNiriフォーク。Yohaku Linuxとは独立したプロジェクトとして管理します。
+- `niri-spatial/depth-workspaces`：Niriをベースに空間ワークスペース機能を開発する独立プロジェクト。Yohaku Linuxとは別のリポジトリとして管理します。
 
 ## 個人設定との境界
 
