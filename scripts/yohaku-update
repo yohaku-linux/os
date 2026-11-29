@@ -11,7 +11,7 @@ if [[ ${EUID} -ne 0 ]]; then
   exec sudo -- "$0" "$@"
 fi
 
-config_dir="${YOHaku_CONFIG_DIR:-/etc/nixos}"
+config_dir="/etc/nixos"
 cd "$config_dir"
 
 for command_name in nix jq nixos-rebuild; do
