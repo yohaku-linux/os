@@ -95,12 +95,12 @@ NixOS本体、Yohaku Linux、Niri Spatialは、それぞれ独立したFlake入�
 
 ## リポジトリ構成
 
-- `flake.nix` — NixOSの構成と開発用ISOの定義
-- `nixos/modules/` — 共通のNixOSモジュール
+- `flake.nix` — 共通NixOSモジュールの公開と開発用ISOの定義
+- `nixos/modules/` — 共通のNixOSモジュールとインストール後の更新機能
 - `nixos/iso/` — 開発用Live ISOとインストーラーの設定
 - `nixos/profiles/` — 任意で利用する設定プロファイル
-- `scripts/` — インストール用スクリプト
-- `docs/` — アーキテクチャや開発に関するドキュメント
+- `scripts/` — インストール・更新用スクリプト
+- `docs/` — アーキテクチャ、インストール、更新に関するドキュメント
 
 ## 個人用の設定について
 
