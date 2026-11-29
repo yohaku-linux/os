@@ -1,21 +1,40 @@
 {
   description = "Yohaku Linux - NixOS configuration";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
-  outputs = { self, nixpkgs, ... }:
+    # Niri Spatial is versioned independently from Nixpkgs and Yohaku.
+    niri-spatial = {
+      url = "github:niri-spatial/niri/feature/spatial-workspaces";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
+
+  outputs = { self, nixpkgs, niri-spatial, ... }:
     let
       system = "x86_64-linux";
+
+      sharedModules = [
+        ./nixos/modules/base.nix
+        ./nixos/modules/japanese.nix
+        ./nixos/modules/desktop/niri.nix
+        ./nixos/modules/desktop/packages.nix
+      ];
     in
     {
+      # Reusable NixOS module for installed systems and other configurations.
+      # The consumer can share its own nixpkgs and niri-spatial lock inputs.
+      nixosModules.default = { pkgs, ... }: {
+        imports = sharedModules;
+        programs.niri.package = niri-spatial.packages.${pkgs.system}.niri;
+      };
+
       nixosConfigurations.yohaku-live = nixpkgs.lib.nixosSystem {
         inherit system;
 
         modules = [
-          ./nixos/modules/base.nix
-          ./nixos/modules/japanese.nix
-          ./nixos/modules/desktop/niri.nix
-          ./nixos/modules/desktop/packages.nix
+          self.nixosModules.default
           ./nixos/iso/live.nix
           ./nixos/iso/installer.nix
         ];
