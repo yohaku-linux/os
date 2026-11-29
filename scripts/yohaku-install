@@ -190,7 +190,7 @@ cat > /mnt/etc/nixos/local/system.nix <<NIX
 NIX
 
 printf '\nYohaku Linuxと依存パッケージを取得してインストールします。ネットワーク接続が必要です。\n'
-nixos-install --root /mnt --flake "/mnt/etc/nixos#${host_name}" --no-root-passwd
+nixos-install --root /mnt --flake "/mnt/etc/nixos#yohaku" --no-root-passwd
 
 printf '\nユーザー %s のログインパスワードを設定します。\n' "$username"
 nixos-enter --root /mnt -c "passwd $username"
