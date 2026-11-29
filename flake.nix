@@ -30,6 +30,12 @@
         programs.niri.package = lib.mkDefault niri-spatial.packages.${pkgs.system}.niri;
       };
 
+      # Installed systems may opt into the updater; the Live ISO does not
+      # include this module, so it will not show an unusable update launcher.
+      nixosModules.updater = {
+        imports = [ ./nixos/modules/update.nix ];
+      };
+
       nixosConfigurations.yohaku-live = nixpkgs.lib.nixosSystem {
         inherit system;
 
