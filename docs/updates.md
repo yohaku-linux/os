@@ -25,7 +25,7 @@ Yohaku Linux自身の自動更新も行いません。更新の確認と適用�
 
 - `nixpkgs` — NixOSのパッケージとシステム構成
 - `yohaku` — Yohaku Linuxの共通NixOSモジュール
-- `niri-spatial` — 空間ワークスペース対応Niri
+- `niri-spatial` — 空間ワークスペース対応Niri（ブランチ名に `/` が含まれるため、Git URLの `?ref=` 形式で指定）
 
 `yohaku` は `nixpkgs` と `niri-spatial` をそれぞれ `follows` で共有します。
 このため、入力名を指定して更新すれば、他の入力を意図せず一緒に更新せずに済みます。
