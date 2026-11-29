@@ -61,7 +61,7 @@ Yohaku Linuxの更新とは独立して、NixOS側だけを更新できます。
 ```sh
 cd /etc/nixos
 sudo nix flake update nixpkgs
-sudo nixos-rebuild switch --flake .#$(hostname)
+sudo nixos-rebuild switch --flake .#yohaku
 ```
 
 これはNixpkgsのロックを更新してシステムを再構築します。Yohaku Linuxのリビジョンは変更しません。
@@ -73,7 +73,7 @@ Niri Spatialも独立した入力です。更新する場合は次を実行し�
 ```sh
 cd /etc/nixos
 sudo nix flake update niri-spatial
-sudo nixos-rebuild switch --flake .#$(hostname)
+sudo nixos-rebuild switch --flake .#yohaku
 ```
 
 Yohaku Linuxの更新やNixpkgsの更新では、Niri Spatialのソースリビジョンは自動的に進みません。
