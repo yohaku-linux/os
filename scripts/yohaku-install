@@ -148,7 +148,7 @@ cat > /mnt/etc/nixos/flake.nix <<NIX
   };
 
   outputs = { nixpkgs, yohaku, ... }: {
-    nixosConfigurations.${host_name} = nixpkgs.lib.nixosSystem {
+    nixosConfigurations.yohaku = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
 
       modules = [
