@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+fail() {
+  printf 'エラー: %s\n' "$*" >&2
+  exit 1
+}
+
+if [[ ${EUID} -ne 0 ]]; then
+  command -v sudo >/dev/null 2>&1 || fail 'sudo が必要です。'
+  exec sudo -- "$0" "$@"
+fi
+
+config_dir="${YOHaku_CONFIG_DIR:-/etc/nixos}"
+cd "$config_dir"
+
+for command_name in nix jq nixos-rebuild hostname; do
+  command -v "$command_name" >/dev/null 2>&1 || fail "$command_name が見つかりません。"
+done
+
+[[ -f flake.nix && -f flake.lock ]] || fail "$config_dir に flake.nix または flake.lock がありません。Yohaku Linuxをインストールした環境で実行してください。"
+
+get_input_url() {
+  local input_name="$1"
+  jq -er --arg name "$input_name" '
+    .nodes[$name].original as $original
+    | if $original.type == "github" then
+        "github:\($original.owner)/\($original.repo)"
+        + (if ($original.ref // "") == "" then "" else "/\($original.ref)" end)
+      elif $original.type == "git" then
+        $original.url
+      else
+        error("未対応のFlake参照形式")
+      end
+  ' flake.lock
+}
+
+get_locked_revision() {
+  jq -er --arg name "$1" '.nodes[$name].locked.rev // empty' flake.lock
+}
+
+get_remote_revision() {
+  nix flake metadata --json --refresh "$1" | jq -er '.revision // .locked.rev // empty'
+}
+
+nixpkgs_url="$(get_input_url nixpkgs)" || fail 'Nixpkgsの参照先を確認できません。'
+yohaku_url="$(get_input_url yohaku)" || fail 'Yohaku Linuxの参照先を確認できません。'
+
+current_nixpkgs="$(get_locked_revision nixpkgs)" || fail '現在のNixpkgsのリビジョンを確認できません。'
+current_yohaku="$(get_locked_revision yohaku)" || fail '現在のYohaku Linuxのリビジョンを確認できません。'
+
+printf '\nYohaku Linuxの更新を確認しています。\n'
+printf '現在のYohaku: %s\n' "${current_yohaku:0:12}"
+
+latest_yohaku="$(get_remote_revision "$yohaku_url")" || fail 'GitHubからYohaku Linuxの最新情報を取得できませんでした。ネットワーク接続を確認してください。'
+if [[ "$current_yohaku" == "$latest_yohaku" ]]; then
+  printf '\nYohaku Linuxはすでに最新です。更新はありません。\n'
+  exit 0
+fi
+printf '新しいYohaku: %s\n' "${latest_yohaku:0:12}"
+
+printf '\nNixOS（Nixpkgs）の更新も確認しています。\n'
+nixpkgs_update_available=false
+if latest_nixpkgs="$(get_remote_revision "$nixpkgs_url")"; then
+  if [[ "$current_nixpkgs" != "$latest_nixpkgs" ]]; then
+    nixpkgs_update_available=true
+    printf '\nNixOS側にも更新があります。\n'
+    printf '現在のNixpkgs: %s\n' "${current_nixpkgs:0:12}"
+    printf '新しいNixpkgs: %s\n' "${latest_nixpkgs:0:12}"
+    printf '\n先にNixOSを更新することをおすすめします。\n'
+    printf 'ただし、今回のYohaku更新に必須ではありません。\n'
+    read -r -p '先にNixOSを更新しますか？ [y/N] ' update_nixpkgs
+    if [[ "$update_nixpkgs" =~ ^[Yy]$ ]]; then
+      backup_lock="$(mktemp)"
+      cp -p flake.lock "$backup_lock"
+      printf '\nNixOSを更新しています。\n'
+      if ! nix flake update nixpkgs || ! nixos-rebuild switch --flake ".#$(hostname)"; then
+        cp -p "$backup_lock" flake.lock
+        rm -f "$backup_lock"
+        fail 'NixOSの更新に失敗しました。flake.lockを更新前に戻しました。'
+      fi
+      rm -f "$backup_lock"
+      printf '\nNixOSの更新が完了しました。\n'
+    else
+      printf '\nNixOSは更新せず、Yohaku Linuxだけを更新します。\n'
+    fi
+  else
+    printf 'NixOS側に新しい更新はありません。\n'
+  fi
+else
+  printf '\n警告: NixOS側の更新有無を確認できませんでした。\n'
+  read -r -p '確認できないままYohaku Linuxの更新を続けますか？ [y/N] ' continue_without_check
+  [[ "$continue_without_check" =~ ^[Yy]$ ]] || exit 1
+fi
+
+printf '\nYohaku Linuxだけを更新しています。NixpkgsとNiri Spatialは更新しません。\n'
+backup_lock="$(mktemp)"
+cp -p flake.lock "$backup_lock"
+
+if ! nix flake update yohaku; then
+  cp -p "$backup_lock" flake.lock
+  rm -f "$backup_lock"
+  fail 'Yohaku Linuxの依存関係を更新できませんでした。flake.lockを元に戻しました。'
+fi
+
+printf '\n新しいYohaku Linuxをビルドして適用しています。\n'
+if ! nixos-rebuild switch --flake ".#$(hostname)"; then
+  cp -p "$backup_lock" flake.lock
+  rm -f "$backup_lock"
+  fail 'Yohaku Linuxの更新に失敗しました。flake.lockを更新前に戻しました。現在のシステムは変更されていません。'
+fi
+
+rm -f "$backup_lock"
+printf '\nYohaku Linuxの更新が完了しました。\n'
+printf 'NixOSとNiri Spatialのバージョンは、今回の処理では変更していません（NixOSを先に更新した場合を除く）。\n'
