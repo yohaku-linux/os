@@ -102,7 +102,7 @@ if ! nix flake update yohaku; then
 fi
 
 printf '\n新しいYohaku Linuxをビルドして適用しています。\n'
-if ! nixos-rebuild switch --flake ".#$(hostname)"; then
+if ! nixos-rebuild switch --flake ".#yohaku"; then
   cp -p "$backup_lock" flake.lock
   rm -f "$backup_lock"
   fail 'Yohaku Linuxの更新に失敗しました。flake.lockを更新前に戻しました。現在のシステムの状態を確認してください。'
