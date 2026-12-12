@@ -32,7 +32,7 @@ run_logged() {
     return 0
   fi
 
-  dialog --clear --title "$title - エラー" --textbox "$log" 22 90 || true
+  dialog --clear --title "$title - エラー" --textbox "$log" 22 78 || true
   rm -f "$log"
   return 1
 }
@@ -64,7 +64,7 @@ network_menu() {
         else
           status+="接続できません"
         fi
-        dialog --clear --title "ネットワーク状態" --msgbox "$status" 20 88
+        dialog --clear --title "ネットワーク状態" --msgbox "$status" 20 78
         ;;
       back)
         return 0
@@ -327,7 +327,7 @@ install_flow() {
 
   disk_details="$(lsblk --output NAME,PATH,SIZE,MODEL,TYPE,MOUNTPOINTS "$disk")"
   if ! dialog --clear --title "インストール先の確認" \
-    --yesno "次のディスクをインストール先にします。\n\n$disk_details\n\nこのディスク全体を初期化します。続行しますか？" 18 90; then
+    --yesno "次のディスクをインストール先にします。\n\n$disk_details\n\nこのディスク全体を初期化します。続行しますか？" 18 78; then
     return 0
   fi
 
@@ -350,7 +350,7 @@ install_flow() {
   fi
 
   summary="インストール内容を確認してください。\n\nインストール先: $disk\nユーザー名: $username\nホスト名: $host_name\n\nディスク構成:\n  EFI: 1 GiB / FAT32\n  ルート: 残りすべて / ext4\n  ブートローダー: systemd-boot\n  Swap: なし\n\nインストールを開始すると、選択したディスクの内容はすべて消去されます。"
-  if ! dialog --clear --title "最終確認" --yesno "$summary" 22 88; then
+  if ! dialog --clear --title "最終確認" --yesno "$summary" 22 78; then
     return 0
   fi
 
@@ -370,7 +370,7 @@ install_flow() {
   fi
 
   if ! (nixos-install --root /mnt --flake "/mnt/etc/nixos#yohaku" --no-root-passwd 2>&1 |
-    dialog --clear --title "Yohaku Linuxをインストール中" --programbox 24 92); then
+    dialog --clear --title "Yohaku Linuxをインストール中" --programbox 22 78); then
     show_error "NixOSのインストールに失敗しました。\n\n画面に表示されたログを確認してください。インストール先は /mnt にマウントされたままです。"
     return 1
   fi
