@@ -317,11 +317,7 @@ fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
 
     frame.render_widget(
         Paragraph::new("PRESS ENTER TO BEGIN")
-            .style(
-                Style::default()
-                    .fg(Color::Rgb(72, 132, 190))
-                    .add_modifier(Modifier::BOLD),
-            )
+            .style(Style::default().fg(Color::Rgb(126, 145, 164)))
             .alignment(Alignment::Center),
         sections[5],
     );
