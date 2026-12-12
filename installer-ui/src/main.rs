@@ -24,10 +24,6 @@ impl Palette {
     const INK: Color = Color::Rgb(22, 49, 77);
     const MUTED: Color = Color::Rgb(91, 119, 148);
     const SAPPHIRE: Color = Color::Rgb(35, 105, 207);
-    const BLUE: Color = Color::Rgb(49, 137, 231);
-    const AQUA: Color = Color::Rgb(49, 190, 220);
-    const MINT: Color = Color::Rgb(83, 211, 194);
-    const AURORA: Color = Color::Rgb(131, 119, 220);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -43,6 +39,14 @@ impl Screen {
             Self::Welcome => 1,
             Self::Settings => 2,
             Self::Disk => 3,
+        }
+    }
+
+    fn stage_label(self) -> Option<&'static str> {
+        match self {
+            Self::Welcome => None,
+            Self::Settings => Some("基本設定"),
+            Self::Disk => Some("ディスク選択"),
         }
     }
 }
@@ -62,6 +66,8 @@ impl Disk {
 
 struct App {
     screen: Screen,
+    timezones: Vec<String>,
+    timezone_query: String,
     timezone_index: usize,
     disk_index: usize,
     disks: Vec<Disk>,
@@ -72,6 +78,8 @@ impl App {
     fn new() -> Self {
         Self {
             screen: Screen::Welcome,
+            timezones: load_timezones(),
+            timezone_query: String::new(),
             timezone_index: 0,
             disk_index: 0,
             disks: load_disks(),
@@ -79,69 +87,122 @@ impl App {
         }
     }
 
+    fn visible_timezone_indices(&self) -> Vec<usize> {
+        let query = self.timezone_query.to_lowercase();
+        self.timezones
+            .iter()
+            .enumerate()
+            .filter_map(|(index, timezone)| {
+                timezone.to_lowercase().contains(&query).then_some(index)
+            })
+            .collect()
+    }
+
     fn handle_key(&mut self, key: KeyEvent) -> bool {
         if key.kind != KeyEventKind::Press {
             return true;
         }
 
-        if matches!(key.code, KeyCode::Char('q' | 'Q'))
-            || (key.code == KeyCode::Char('c')
-                && key.modifiers.contains(KeyModifiers::CONTROL))
+        if key.code == KeyCode::Char('c')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
         {
             return false;
         }
 
-        match key.code {
-            KeyCode::Esc | KeyCode::Backspace => match self.screen {
-                Screen::Welcome => return false,
-                Screen::Settings => self.screen = Screen::Welcome,
-                Screen::Disk => self.screen = Screen::Settings,
+        if self.screen != Screen::Settings
+            && matches!(key.code, KeyCode::Char('q' | 'Q'))
+        {
+            return false;
+        }
+
+        match self.screen {
+            Screen::Welcome => match key.code {
+                KeyCode::Enter => self.screen = Screen::Settings,
+                KeyCode::Esc | KeyCode::Backspace => return false,
+                _ => {}
             },
-            KeyCode::Up => match self.screen {
-                Screen::Welcome => {}
-                Screen::Settings => self.timezone_index = self.timezone_index.saturating_sub(1),
-                Screen::Disk => self.disk_index = self.disk_index.saturating_sub(1),
-            },
-            KeyCode::Down => match self.screen {
-                Screen::Welcome => {}
-                Screen::Settings => {
-                    self.timezone_index =
-                        (self.timezone_index + 1).min(TIMEZONES.len().saturating_sub(1));
+            Screen::Settings => match key.code {
+                KeyCode::Esc => {
+                    if self.timezone_query.is_empty() {
+                        self.screen = Screen::Welcome;
+                    } else {
+                        self.timezone_query.clear();
+                        self.timezone_index = 0;
+                    }
                 }
-                Screen::Disk => {
+                KeyCode::Backspace => {
+                    if self.timezone_query.pop().is_none() {
+                        self.screen = Screen::Welcome;
+                    }
+                    self.timezone_index = 0;
+                }
+                KeyCode::Up => {
+                    self.timezone_index = self.timezone_index.saturating_sub(1);
+                }
+                KeyCode::Down => {
+                    let count = self.visible_timezone_indices().len();
+                    if count > 0 {
+                        self.timezone_index = (self.timezone_index + 1).min(count - 1);
+                    }
+                }
+                KeyCode::Enter => {
+                    if !self.visible_timezone_indices().is_empty() {
+                        self.screen = Screen::Disk;
+                    }
+                }
+                KeyCode::Char(character)
+                    if !key.modifiers.contains(KeyModifiers::CONTROL)
+                        && !key.modifiers.contains(KeyModifiers::ALT) =>
+                {
+                    self.timezone_query.push(character);
+                    self.timezone_index = 0;
+                }
+                _ => {}
+            },
+            Screen::Disk => match key.code {
+                KeyCode::Esc | KeyCode::Backspace => self.screen = Screen::Settings,
+                KeyCode::Up => self.disk_index = self.disk_index.saturating_sub(1),
+                KeyCode::Down => {
                     if !self.disks.is_empty() {
                         self.disk_index = (self.disk_index + 1).min(self.disks.len() - 1);
                     }
                 }
-            },
-            KeyCode::Enter => match self.screen {
-                Screen::Welcome => self.screen = Screen::Settings,
-                Screen::Settings => self.screen = Screen::Disk,
-                Screen::Disk => {
+                KeyCode::Enter => {
                     self.selected_disk = self
                         .disks
                         .get(self.disk_index)
                         .map(|disk| disk.path.clone());
                 }
+                KeyCode::Char('r' | 'R') => {
+                    self.disks = load_disks();
+                    self.disk_index = 0;
+                    self.selected_disk = None;
+                }
+                _ => {}
             },
-            KeyCode::Char('r' | 'R') if self.screen == Screen::Disk => {
-                self.disks = load_disks();
-                self.disk_index = 0;
-                self.selected_disk = None;
-            }
-            _ => {}
         }
 
         true
     }
 }
 
-const TIMEZONES: [(&str, &str); 4] = [
-    ("Asia/Tokyo", "日本標準時  /  UTC+09:00"),
-    ("Asia/Seoul", "韓国標準時  /  UTC+09:00"),
-    ("UTC", "協定世界時  /  UTC+00:00"),
-    ("America/Los_Angeles", "太平洋標準時  /  UTC-08:00"),
-];
+fn parse_timezones(output: &str) -> Vec<String> {
+    output
+        .lines()
+        .map(str::trim)
+        .filter(|timezone| !timezone.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn load_timezones() -> Vec<String> {
+    let output = match Command::new("timedatectl").arg("list-timezones").output() {
+        Ok(output) if output.status.success() => output,
+        _ => return Vec::new(),
+    };
+
+    parse_timezones(&String::from_utf8_lossy(&output.stdout))
+}
 
 struct TerminalGuard;
 
@@ -191,27 +252,22 @@ fn draw(frame: &mut Frame<'_>, app: &App) {
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .margin(2)
-        .constraints([
-            Constraint::Length(2),
-            Constraint::Length(1),
-            Constraint::Min(10),
-        ])
+        .constraints([Constraint::Length(2), Constraint::Min(10)])
         .split(area);
 
     draw_header(frame, sections[0], app.screen);
-    draw_gloss_bar(frame, sections[1]);
 
     match app.screen {
-        Screen::Welcome => draw_welcome(frame, sections[2]),
-        Screen::Settings => draw_settings(frame, sections[2], app),
-        Screen::Disk => draw_disks(frame, sections[2], app),
+        Screen::Welcome => draw_welcome(frame, sections[1]),
+        Screen::Settings => draw_settings(frame, sections[1], app),
+        Screen::Disk => draw_disks(frame, sections[1], app),
     }
 }
 
 fn draw_header(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
     let columns = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(70), Constraint::Percentage(30)])
+        .constraints([Constraint::Percentage(58), Constraint::Percentage(42)])
         .split(area);
 
     frame.render_widget(
@@ -222,61 +278,19 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
         columns[0],
     );
 
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled(
-                format!("{:02}", screen.number()),
-                Style::default().fg(Palette::SAPPHIRE).add_modifier(Modifier::BOLD),
-            ),
-            Span::styled("  /  03", Style::default().fg(Palette::MUTED)),
-        ]))
-        .alignment(Alignment::Right),
-        columns[1],
-    );
-}
-
-fn draw_gloss_bar(frame: &mut Frame<'_>, area: Rect) {
-    if area.width == 0 {
-        return;
+    if let Some(label) = screen.stage_label() {
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled(
+                    format!("{:02} / 03", screen.number()),
+                    Style::default().fg(Palette::SAPPHIRE).add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(format!("  {label}"), Style::default().fg(Palette::MUTED)),
+            ]))
+            .alignment(Alignment::Right),
+            columns[1],
+        );
     }
-
-    let colors = [
-        Palette::SAPPHIRE,
-        Palette::BLUE,
-        Palette::AQUA,
-        Palette::MINT,
-        Palette::AURORA,
-    ];
-    let spans = (0..area.width)
-        .map(|index| {
-            let ratio = if area.width <= 1 {
-                0.0
-            } else {
-                index as f32 / (area.width - 1) as f32
-            };
-            let position = ratio * (colors.len() - 1) as f32;
-            let left = position.floor() as usize;
-            let right = (left + 1).min(colors.len() - 1);
-            Span::styled(
-                " ",
-                Style::default().bg(mix(colors[left], colors[right], position - left as f32)),
-            )
-        })
-        .collect::<Vec<_>>();
-
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
-}
-
-fn mix(start: Color, end: Color, amount: f32) -> Color {
-    let (Color::Rgb(sr, sg, sb), Color::Rgb(er, eg, eb)) = (start, end) else {
-        return start;
-    };
-    let blend = |a: u8, b: u8| {
-        (a as f32 + (b as f32 - a as f32) * amount)
-            .round()
-            .clamp(0.0, 255.0) as u8
-    };
-    Color::Rgb(blend(sr, er), blend(sg, eg), blend(sb, eb))
 }
 
 fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
@@ -351,21 +365,55 @@ fn draw_settings(frame: &mut Frame<'_>, area: Rect, app: &App) {
         frame,
         area,
         "タイムゾーン",
-        "このPCで使用する地域と時刻を選択してください。",
+        "使用する地域のタイムゾーンを選択してください。",
     );
 
-    let items = TIMEZONES
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(2), Constraint::Min(4)])
+        .split(content);
+
+    let search_value = if app.timezone_query.is_empty() {
+        "地域名・都市名で検索".to_owned()
+    } else {
+        app.timezone_query.clone()
+    };
+    let search_style = if app.timezone_query.is_empty() {
+        Style::default().fg(Palette::MUTED)
+    } else {
+        Style::default().fg(Palette::INK)
+    };
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled("検索  ", Style::default().fg(Palette::MUTED).add_modifier(Modifier::BOLD)),
+            Span::styled(search_value, search_style),
+        ])),
+        sections[0],
+    );
+
+    let visible = app.visible_timezone_indices();
+    if visible.is_empty() {
+        let message = if app.timezones.is_empty() {
+            "タイムゾーン一覧を読み込めませんでした。"
+        } else {
+            "一致するタイムゾーンがありません。"
+        };
+        frame.render_widget(
+            Paragraph::new(message)
+                .style(Style::default().fg(Palette::MUTED))
+                .alignment(Alignment::Center),
+            sections[1],
+        );
+        return;
+    }
+
+    let items = visible
         .iter()
-        .map(|(zone, description)| {
-            ListItem::new(Line::from(vec![
-                Span::styled(*zone, Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD)),
-                Span::styled(format!("     {description}"), Style::default().fg(Palette::MUTED)),
-            ]))
-        })
+        .map(|&index| ListItem::new(app.timezones[index].clone()))
         .collect::<Vec<_>>();
 
     let mut state = ListState::default();
-    state.select(Some(app.timezone_index));
+    state.select(Some(app.timezone_index.min(items.len() - 1)));
     frame.render_stateful_widget(
         List::new(items)
             .highlight_style(
@@ -375,7 +423,7 @@ fn draw_settings(frame: &mut Frame<'_>, area: Rect, app: &App) {
                     .add_modifier(Modifier::BOLD),
             )
             .highlight_symbol("  > "),
-        content,
+        sections[1],
         &mut state,
     );
 }
@@ -568,7 +616,7 @@ fn format_size(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_size, parse_lsblk_pairs};
+    use super::{format_size, parse_lsblk_pairs, parse_timezones};
 
     #[test]
     fn parses_quoted_values_with_spaces() {
@@ -586,6 +634,14 @@ mod tests {
             r#"NAME="/dev/vda" SIZE="42949672960" MODEL="" TYPE="disk" RM="0" TRAN="""#,
         );
         assert_eq!(fields.get("MODEL").map(String::as_str), Some(""));
+    }
+
+    #[test]
+    fn parses_timedatectl_timezone_list() {
+        assert_eq!(
+            parse_timezones("Africa/Abidjan\nAsia/Tokyo\nUTC\n"),
+            vec!["Africa/Abidjan", "Asia/Tokyo", "UTC"]
+        );
     }
 
     #[test]
