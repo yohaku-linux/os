@@ -315,16 +315,13 @@ fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
         sections[3],
     );
     frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled(
-                "  Enter  ",
-                Style::default().fg(Palette::WHITE).bg(Palette::SAPPHIRE).add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                "  セットアップを始める  ",
-                Style::default().fg(Palette::SAPPHIRE).bg(Palette::SOFT_BLUE).add_modifier(Modifier::BOLD),
-            ),
-        ]))
+        Paragraph::new(Line::from(vec![Span::styled(
+            "  セットアップを開始する  →  ",
+            Style::default()
+                .fg(Palette::WHITE)
+                .bg(Palette::SAPPHIRE)
+                .add_modifier(Modifier::BOLD),
+        )]))
         .alignment(Alignment::Center),
         sections[4],
     );
@@ -472,14 +469,12 @@ fn draw_disks(frame: &mut Frame<'_>, area: Rect, app: &App) {
 
 fn draw_footer(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
     let message = match screen {
-        Screen::Welcome => "Enter  開始                         Ctrl+C  終了",
-        Screen::Settings | Screen::Disk => {
-            "↑ ↓  選択       Enter  決定       Esc  戻る       Ctrl+C  終了"
-        }
+        Screen::Welcome => "↵ 続ける   ·   Ctrl+C 終了",
+        Screen::Settings | Screen::Disk => "↑ ↓ 移動   ·   ↵ 決定   ·   Esc 戻る   ·   Ctrl+C 終了",
     };
     frame.render_widget(
         Paragraph::new(message)
-            .style(Style::default().fg(Palette::MUTED))
+            .style(Style::default().fg(Palette::MUTED).add_modifier(Modifier::DIM))
             .alignment(Alignment::Center),
         area,
     );
