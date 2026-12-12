@@ -318,11 +318,11 @@ fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
 
     let keycap = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Min(0), Constraint::Length(14), Constraint::Min(0)])
+        .constraints([Constraint::Min(0), Constraint::Length(12), Constraint::Min(0)])
         .split(sections[5]);
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            "↵  Enter",
+            "Enter",
             Style::default()
                 .fg(Palette::SAPPHIRE)
                 .add_modifier(Modifier::BOLD),
@@ -331,7 +331,7 @@ fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
         .block(
             Block::default()
                 .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
+                .border_type(BorderType::Plain)
                 .border_style(Style::default().fg(Palette::BLUE))
                 .style(Style::default().bg(Palette::SOFT_BLUE)),
         ),
@@ -484,19 +484,10 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
         Screen::Welcome => "Ctrl+C  終了",
         Screen::Settings | Screen::Disk => "↑ ↓ 移動   ·   ↵ 決定   ·   Esc 戻る   ·   Ctrl+C 終了",
     };
-    let alignment = if screen == Screen::Welcome {
-        Alignment::Right
-    } else {
-        Alignment::Center
-    };
     frame.render_widget(
         Paragraph::new(message)
-            .style(
-                Style::default()
-                    .fg(Color::Rgb(177, 192, 207))
-                    .add_modifier(Modifier::DIM),
-            )
-            .alignment(alignment),
+            .style(Style::default().fg(Palette::MUTED))
+            .alignment(Alignment::Center),
         area,
     );
 }
