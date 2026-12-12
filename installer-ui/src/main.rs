@@ -317,16 +317,13 @@ fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
     );
 
     frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled(
-                "Enter",
+        Paragraph::new("PRESS ENTER TO BEGIN")
+            .style(
                 Style::default()
-                    .fg(Palette::SAPPHIRE)
+                    .fg(Color::Rgb(82, 114, 148))
                     .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(" で、セットアップへ。", Style::default().fg(Palette::MUTED)),
-        ]))
-        .alignment(Alignment::Center),
+            )
+            .alignment(Alignment::Center),
         sections[5],
     );
 }
@@ -473,7 +470,7 @@ fn draw_disks(frame: &mut Frame<'_>, area: Rect, app: &App) {
 
 fn draw_footer(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
     let message = match screen {
-        Screen::Welcome => "Ctrl+C  終了",
+        Screen::Welcome => "",
         Screen::Settings | Screen::Disk => "↑ ↓ 移動   ·   ↵ 決定   ·   Esc 戻る   ·   Ctrl+C 終了",
     };
     frame.render_widget(
