@@ -12,7 +12,7 @@
   services.displayManager.autoLogin.enable = lib.mkForce false;
 
   services.getty = {
-    autologinUser = "root";
+    autologinUser = lib.mkForce "root";
     autologinOnce = true;
   };
 
