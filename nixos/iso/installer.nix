@@ -6,7 +6,7 @@ let
     runtimeInputs = with pkgs; [
       coreutils
       curl
-      dialog
+      gum
       dosfstools
       e2fsprogs
       findutils
