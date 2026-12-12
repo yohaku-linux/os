@@ -26,7 +26,7 @@ login_script="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.programs
   exit 1
 }
 [[ "$autologin_once" == "false" ]] || {
-  printf '失敗: KMSCONのtouchを必要としない自動ログイン設定になっていません。\\n' >&2
+  printf '失敗: KMSCONのtouchを必要としない自動ログイン設定になっていません。\n' >&2
   exit 1
 }
 [[ "$ly_enabled" == "false" ]] || {
@@ -46,7 +46,7 @@ login_script="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.programs
   exit 1
 }
 grep -Fq '"$EUID" -eq 0' <<<"$login_script" || {
-  printf '失敗: rootログイン時にTUIを起動する条件がありません。\\n' >&2
+  printf '失敗: rootログイン時にTUIを起動する条件がありません。\n' >&2
   exit 1
 }
 grep -Fq 'exec yohaku-install' <<<"$login_script" || {
