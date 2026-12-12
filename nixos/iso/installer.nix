@@ -31,6 +31,7 @@ let
 in
 {
   environment.systemPackages = [
+    pkgs.systemd
     yohakuInstall
     yohakuInstallerPreview
     installerDesktop
