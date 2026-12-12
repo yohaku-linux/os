@@ -41,14 +41,18 @@ grep -Fq -- '"--bytes"' installer-ui/src/main.rs || {
   printf '失敗: ディスク容量をバイト単位で読み取っていません。\n' >&2
   exit 1
 }
-grep -Fq -- '-device virtio-vga,xres=1600,yres=900' scripts/test-live-iso || {
-  printf '失敗: QEMUテスト画面の解像度が1600x900に固定されていません。\n' >&2
+grep -Fq -- '-device virtio-vga \\' scripts/test-live-iso || {
+  printf '失敗: QEMUで標準のvirtio-vgaデバイスを使用していません。\n' >&2
   exit 1
 }
-grep -Fq -- '-display gtk,zoom-to-fit=off' scripts/test-live-iso || {
-  printf '失敗: QEMUの拡大縮小が無効になっていません。\n' >&2
+grep -Fq -- '-display gtk \\' scripts/test-live-iso || {
+  printf '失敗: QEMUで標準のGTK表示を使用していません。\n' >&2
   exit 1
 }
+if grep -Eq -- 'virtio-vga,xres=|zoom-to-fit=' scripts/test-live-iso; then
+  printf '失敗: QEMU画面の解像度または拡大率が固定されています。\n' >&2
+  exit 1
+fi
 if grep -Eq 'READ ONLY|DESIGN PREVIEW|draw_progress' installer-ui/src/main.rs; then
   printf '失敗: 不要な状態ラベルまたは左側のステップ一覧が残っています。\n' >&2
   exit 1
@@ -138,8 +142,8 @@ nix shell nixpkgs#qemu --command qemu-system-x86_64 \
   -smp 4 \
   -device qemu-xhci,id=xhci \
   -device usb-tablet,bus=xhci.0 \
-  -device virtio-vga,xres=1600,yres=900 \
-  -display gtk,zoom-to-fit=off \
+  -device virtio-vga \
+  -display gtk \
   -vga none \
   -nic user,model=virtio-net-pci \
   -drive "file=$disk,if=virtio,format=qcow2" \
