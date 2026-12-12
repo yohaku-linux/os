@@ -113,7 +113,7 @@ timezone_step() {
       --ok-label "次へ" --cancel-label "戻る" \
       --inputbox "このPCで使用するタイムゾーンを入力してください。\n\n日本の場合は Asia/Tokyo です。" 12 76 "$INSTALL_TIMEZONE")"; then
       if [[ "$value" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] \
-        && [[ -f "/usr/share/zoneinfo/$value" ]]; then
+        && [[ -f "${TZDIR:-/etc/zoneinfo}/$value" || -f "/usr/share/zoneinfo/$value" ]]; then
         INSTALL_TIMEZONE="$value"
         return 0
       fi
