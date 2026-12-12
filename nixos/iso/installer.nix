@@ -5,12 +5,15 @@ let
     name = "yohaku-install";
     runtimeInputs = with pkgs; [
       coreutils
+      curl
+      dialog
       dosfstools
       e2fsprogs
       findutils
       gawk
       gnugrep
       jq
+      networkmanager
       nixos-install-tools
       parted
       sudo
