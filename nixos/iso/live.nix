@@ -21,6 +21,7 @@
       font-engine = "pango";
       font-name = "Noto Sans Mono CJK JP";
       font-size = 16;
+      palette = "base16-light";
       xkb-layout = "jp";
       xkb-model = "jp106";
     };
