@@ -93,7 +93,7 @@ impl App {
             .iter()
             .enumerate()
             .filter_map(|(index, timezone)| {
-                timezone.to_lowercase().contains(&query).then_some(index)
+                timezone.to_lowercase().contains(query.as_str()).then_some(index)
             })
             .collect()
     }
@@ -640,7 +640,11 @@ mod tests {
     fn parses_timedatectl_timezone_list() {
         assert_eq!(
             parse_timezones("Africa/Abidjan\nAsia/Tokyo\nUTC\n"),
-            vec!["Africa/Abidjan", "Asia/Tokyo", "UTC"]
+            vec![
+                "Africa/Abidjan".to_owned(),
+                "Asia/Tokyo".to_owned(),
+                "UTC".to_owned(),
+            ]
         );
     }
 
