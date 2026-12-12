@@ -15,6 +15,8 @@ bash -n scripts/yohaku-install
 autologin_user="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.getty.autologinUser)"
 autologin_once="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.getty.autologinOnce)"
 ly_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.displayManager.ly.enable)"
+kmscon_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.kmscon.enable)"
+kmscon_font="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.kmscon.config.font-name)"
 login_script="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.programs.bash.loginShellInit)"
 
 [[ "$autologin_user" == "root" ]] || {
@@ -27,6 +29,14 @@ login_script="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.programs
 }
 [[ "$ly_enabled" == "false" ]] || {
   printf '失敗: Live ISOでLyが無効になっていません。\n' >&2
+  exit 1
+}
+[[ "$kmscon_enabled" == "true" ]] || {
+  printf '失敗: 日本語表示用のKMSCONが有効になっていません。\n' >&2
+  exit 1
+}
+[[ "$kmscon_font" == "Noto Sans Mono CJK JP" ]] || {
+  printf '失敗: KMSCONの日本語フォントが設定されていません。\n' >&2
   exit 1
 }
 grep -Fq 'exec yohaku-install' <<<"$login_script" || {
