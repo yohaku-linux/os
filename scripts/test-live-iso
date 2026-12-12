@@ -17,6 +17,7 @@ autologin_once="$(nix eval --json .#nixosConfigurations.yohaku-live.config.servi
 ly_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.displayManager.ly.enable)"
 kmscon_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.kmscon.enable)"
 kmscon_font="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.kmscon.config.font-name)"
+fontconfig_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.fonts.fontconfig.enable)"
 login_script="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.programs.bash.loginShellInit)"
 
 [[ "$autologin_user" == "root" ]] || {
@@ -37,6 +38,10 @@ login_script="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.programs
 }
 [[ "$kmscon_font" == "Noto Sans Mono CJK JP" ]] || {
   printf '失敗: KMSCONの日本語フォントが設定されていません。\n' >&2
+  exit 1
+}
+[[ "$fontconfig_enabled" == "true" ]] || {
+  printf '失敗: KMSCON用のfontconfigが有効になっていません。\n' >&2
   exit 1
 }
 grep -Fq 'exec yohaku-install' <<<"$login_script" || {
