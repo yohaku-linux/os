@@ -42,7 +42,8 @@
   programs.bash.loginShellInit = ''
     if [[ "$EUID" -eq 0 && -z "''${YOHAKU_INSTALLER_AUTOSTARTED:-}" ]]; then
       export YOHAKU_INSTALLER_AUTOSTARTED=1
-      exec yohaku-install
+      export COLORTERM=truecolor
+      yohaku-installer-preview
     fi
   '';
 
