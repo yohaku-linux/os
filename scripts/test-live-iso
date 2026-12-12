@@ -13,15 +13,15 @@ printf 'Live ISOの設定とインストーラーの構文を確認していま�
 bash -n scripts/test-live-iso
 bash -n scripts/yohaku-install
 grep -Fq 'screen_color = (BLACK,WHITE,OFF)' scripts/yohaku-install || {
-  printf '失敗: インストーラーの白基調テーマが設定されていません。\\n' >&2
+  printf '失敗: インストーラーの白基調テーマが設定されていません。\n' >&2
   exit 1
 }
 grep -Fq 'step_title 7 "最終確認"' scripts/yohaku-install || {
-  printf '失敗: 7段階のウィザード画面が見つかりません。\\n' >&2
+  printf '失敗: 7段階のウィザード画面が見つかりません。\n' >&2
   exit 1
 }
 grep -Fq 'time.timeZone = "${timezone}";' scripts/yohaku-install || {
-  printf '失敗: 選択したタイムゾーンをインストール先へ反映する設定がありません。\\n' >&2
+  printf '失敗: 選択したタイムゾーンをインストール先へ反映する設定がありません。\n' >&2
   exit 1
 }
 
