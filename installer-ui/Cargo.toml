@@ -1,0 +1,20 @@
+[package]
+name = "yohaku-installer-ui"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Yohaku Linux installer interface preview"
+license = "MIT"
+
+[[bin]]
+name = "yohaku-installer-preview"
+path = "src/main.rs"
+
+[dependencies]
+crossterm = "0.29.0"
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
