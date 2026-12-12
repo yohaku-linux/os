@@ -324,7 +324,7 @@ fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
                     .fg(Palette::SAPPHIRE)
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::styled(" で開始", Style::default().fg(Palette::MUTED)),
+            Span::styled(" で、セットアップへ。", Style::default().fg(Palette::MUTED)),
         ]))
         .alignment(Alignment::Center),
         sections[5],
