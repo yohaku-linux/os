@@ -15,6 +15,7 @@ bash -n scripts/yohaku-install
 
 autologin_user="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.getty.autologinUser)"
 autologin_once="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.getty.autologinOnce)"
+kmscon_path="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.systemd.services.\"kmsconvt@\".environment.PATH)"
 ly_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.displayManager.ly.enable)"
 kmscon_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.kmscon.enable)"
 kmscon_font="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.kmscon.config.font-name)"
@@ -25,8 +26,12 @@ login_script="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.programs
   printf '失敗: tty1 の自動ログインユーザーが root ではありません。\n' >&2
   exit 1
 }
-[[ "$autologin_once" == "false" ]] || {
-  printf '失敗: KMSCONの自動ログインが常時有効になっていません。\n' >&2
+[[ "$autologin_once" == "true" ]] || {
+  printf '失敗: KMSCONの初回自動ログイン設定が有効になっていません。\n' >&2
+  exit 1
+}
+grep -q "coreutils" <<<"$kmscon_path" || {
+  printf '失敗: KMSCONの自動ログイン処理にcoreutilsが設定されていません。\n' >&2
   exit 1
 }
 [[ "$ly_enabled" == "false" ]] || {
