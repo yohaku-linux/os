@@ -28,7 +28,6 @@ impl Palette {
     const AQUA: Color = Color::Rgb(49, 190, 220);
     const MINT: Color = Color::Rgb(83, 211, 194);
     const AURORA: Color = Color::Rgb(131, 119, 220);
-    const WHITE: Color = Color::Rgb(255, 255, 255);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
