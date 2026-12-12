@@ -131,7 +131,7 @@ nix shell nixpkgs#qemu --command qemu-system-x86_64 \
   -device qemu-xhci,id=xhci \
   -device usb-tablet,bus=xhci.0 \
   -device virtio-vga \
-  -display gtk \
+  -display gtk,zoom-to-fit=off \
   -vga none \
   -nic user,model=virtio-net-pci \
   -drive "file=$disk,if=virtio,format=qcow2" \
