@@ -320,7 +320,7 @@ fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
         Paragraph::new("PRESS ENTER TO BEGIN")
             .style(
                 Style::default()
-                    .fg(Color::Rgb(82, 114, 148))
+                    .fg(Color::Rgb(72, 132, 190))
                     .add_modifier(Modifier::BOLD),
             )
             .alignment(Alignment::Center),
