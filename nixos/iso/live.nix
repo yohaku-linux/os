@@ -1,4 +1,4 @@
-{ lib, modulesPath, ... }:
+{ lib, modulesPath, pkgs, ... }:
 
 {
   imports = [
@@ -25,6 +25,9 @@
       xkb-model = "jp106";
     };
   };
+
+  # Ensure the automatic console login runs Bash and its loginShellInit hook.
+  users.defaultUserShell = pkgs.bashInteractive;
 
   services.getty = {
     autologinUser = lib.mkForce "root";
