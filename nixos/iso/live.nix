@@ -2,7 +2,7 @@
 
 {
   imports = [
-    "\${modulesPath}/installer/cd-dvd/installation-cd-base.nix"
+    "${modulesPath}/installer/cd-dvd/installation-cd-base.nix"
   ];
 
   services.displayManager.ly.enable = lib.mkForce false;
@@ -39,7 +39,7 @@
   };
 
   programs.bash.loginShellInit = ''
-    if [[ "$EUID" -eq 0 && -z "''\${YOHAKU_INSTALLER_AUTOSTARTED:-}" ]]; then
+    if [[ "$EUID" -eq 0 && -z "''${YOHAKU_INSTALLER_AUTOSTARTED:-}" ]]; then
       export YOHAKU_INSTALLER_AUTOSTARTED=1
       export COLORTERM=truecolor
       yohaku-installer-preview
