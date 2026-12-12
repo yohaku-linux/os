@@ -22,7 +22,7 @@ INSTALL_PASSWORD=""
 cleanup() {
   unset INSTALL_PASSWORD
   if [[ -t 1 ]]; then
-    printf '\033[0m\033[2J\033[H'
+    printf '\033[0m'
   fi
 }
 trap cleanup EXIT
@@ -657,7 +657,6 @@ install_system() {
 
   # Re-check the selected disk immediately before making destructive changes.
   if ! check_selected_disk "$INSTALL_DISK"; then
-    show_error "インストール先ディスクを再確認できません。ディスクは変更していません。"
     return 1
   fi
 
