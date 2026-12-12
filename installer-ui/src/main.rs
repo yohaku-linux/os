@@ -178,7 +178,7 @@ fn draw(frame: &mut Frame<'_>, app: &App) {
         area,
     );
 
-    if area.width < 60 || area.height < 19 {
+    if area.width < 60 || area.height < 17 {
         frame.render_widget(
             Paragraph::new("画面を広げてください  /  推奨サイズ 80 x 24 以上")
                 .style(Style::default().fg(Palette::INK).bg(Palette::BACKGROUND))
@@ -195,7 +195,6 @@ fn draw(frame: &mut Frame<'_>, app: &App) {
             Constraint::Length(2),
             Constraint::Length(1),
             Constraint::Min(10),
-            Constraint::Length(2),
         ])
         .split(area);
 
@@ -207,8 +206,6 @@ fn draw(frame: &mut Frame<'_>, app: &App) {
         Screen::Settings => draw_settings(frame, sections[2], app),
         Screen::Disk => draw_disks(frame, sections[2], app),
     }
-
-    draw_footer(frame, sections[3], app.screen);
 }
 
 fn draw_header(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
@@ -460,19 +457,6 @@ fn draw_disks(frame: &mut Frame<'_>, area: Rect, app: &App) {
         Paragraph::new(selection)
             .style(Style::default().fg(Palette::SAPPHIRE).add_modifier(Modifier::BOLD)),
         sections[2],
-    );
-}
-
-fn draw_footer(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
-    let message = match screen {
-        Screen::Welcome => "",
-        Screen::Settings | Screen::Disk => "↑ ↓ 移動   ·   ↵ 決定   ·   Esc 戻る   ·   Ctrl+C 終了",
-    };
-    frame.render_widget(
-        Paragraph::new(message)
-            .style(Style::default().fg(Color::Rgb(142, 160, 180)))
-            .alignment(Alignment::Center),
-        area,
     );
 }
 
