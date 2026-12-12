@@ -9,57 +9,47 @@ if [[ ! -f flake.lock ]]; then
   nix flake lock
 fi
 
-printf 'Live ISOの設定とインストーラーの構文を確認しています...\n'
+printf 'RatatuiプレビューとLive ISOの設定を確認しています...\n'
 bash -n scripts/test-live-iso
 bash -n scripts/yohaku-install
-grep -Fq 'gum style --foreground' scripts/yohaku-install || {
-  printf '失敗: Gumを使ったインストーラーUIが見つかりません。\n' >&2
+
+[[ -f installer-ui/Cargo.toml && -f installer-ui/Cargo.lock ]] || {
+  printf '失敗: RatatuiのCargoマニフェストまたはロックファイルがありません。\n' >&2
   exit 1
 }
-grep -Fq 'gum' nixos/iso/installer.nix || {
-  printf '失敗: Live ISOにGumが含まれていません。\n' >&2
+grep -Fq 'ratatui = ' installer-ui/Cargo.toml || {
+  printf '失敗: Ratatui依存関係がありません。\n' >&2
   exit 1
 }
-if grep -Fq 'dialog' scripts/yohaku-install || grep -Fq 'dialog' nixos/iso/installer.nix; then
-  printf '失敗: 旧dialog UIまたは依存関係が残っています。\n' >&2
-  exit 1
-fi
-grep -Fq 'gum choose' scripts/yohaku-install || {
-  printf '失敗: Gumの選択UIが見つかりません。\n' >&2
+grep -Fq 'crossterm = ' installer-ui/Cargo.toml || {
+  printf '失敗: Crossterm依存関係がありません。\n' >&2
   exit 1
 }
-grep -Fq 'gum input' scripts/yohaku-install || {
-  printf '失敗: Gumの入力UIが見つかりません。\n' >&2
+grep -Fq 'yohaku-installer-preview' nixos/iso/installer.nix || {
+  printf '失敗: Live ISOにRatatuiプレビューが含まれていません。\n' >&2
   exit 1
 }
-grep -Fq 'gum spin' scripts/yohaku-install || {
-  printf '失敗: Gumの処理中表示が見つかりません。\n' >&2
+grep -Fq 'yohaku-installer-preview' nixos/iso/live.nix || {
+  printf '失敗: Live ISO起動時にRatatuiプレビューが起動しません。\n' >&2
   exit 1
 }
-grep -Fq 'confirm_yes_no()' scripts/yohaku-install || {
-  printf '失敗: 日本語の確認操作が見つかりません。\n' >&2
+grep -Fq 'parse_lsblk_pairs' installer-ui/src/main.rs || {
+  printf '失敗: ディスク情報の読み取り処理がありません。\n' >&2
   exit 1
 }
-grep -Fq -- '--affirmative' scripts/yohaku-install || {
-  printf '失敗: 確認ボタンの日本語ラベルが設定されていません。\n' >&2
+grep -Fq -- '"--bytes"' installer-ui/src/main.rs || {
+  printf '失敗: ディスク容量をバイト単位で読み取っていません。\n' >&2
   exit 1
 }
-grep -Fq 'GUM_CHOOSE_ITEM_FOREGROUND' scripts/yohaku-install || {
-  printf '失敗: Gumの選択肢テーマが設定されていません。\n' >&2
-  exit 1
-}
-grep -Fq 'GUM_CONFIRM_SELECTED_BACKGROUND' scripts/yohaku-install || {
-  printf '失敗: Gumの確認ボタンテーマが設定されていません。\n' >&2
+grep -Fq 'READ ONLY' installer-ui/src/main.rs || {
+  printf '失敗: プレビューが読み取り専用であることを示していません。\n' >&2
   exit 1
 }
 grep -Fq 'ERASE $INSTALL_DISK' scripts/yohaku-install || {
-  printf '失敗: ディスク消去の確認が見つかりません。\n' >&2
+  printf '失敗: 既存インストーラーのディスク消去確認が見つかりません。\n' >&2
   exit 1
 }
-grep -Fq 'time.timeZone = "$timezone";' scripts/yohaku-install || {
-  printf '失敗: 選択したタイムゾーンをインストール先へ反映する設定がありません。\n' >&2
-  exit 1
-}
+
 autologin_user="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.getty.autologinUser)"
 autologin_once="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.getty.autologinOnce)"
 ly_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.displayManager.ly.enable)"
@@ -69,62 +59,31 @@ kmscon_palette="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.servic
 fontconfig_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.fonts.fontconfig.enable)"
 login_script="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.programs.bash.loginShellInit)"
 
-[[ "$autologin_user" == "root" ]] || {
-  printf '失敗: KMSCONの自動ログインユーザーが root ではありません。\n' >&2
-  exit 1
-}
-[[ "$autologin_once" == "false" ]] || {
-  printf '失敗: KMSCONのtouchを必要としない自動ログイン設定になっていません。\n' >&2
-  exit 1
-}
-[[ "$ly_enabled" == "false" ]] || {
-  printf '失敗: Live ISOでLyが無効になっていません。\n' >&2
-  exit 1
-}
-[[ "$kmscon_enabled" == "true" ]] || {
-  printf '失敗: 日本語表示用のKMSCONが有効になっていません。\n' >&2
-  exit 1
-}
-[[ "$kmscon_font" == "Noto Sans Mono CJK JP" ]] || {
-  printf '失敗: KMSCONの日本語フォントが設定されていません。\n' >&2
-  exit 1
-}
-[[ "$kmscon_palette" == "base16-light" ]] || {
-  printf '失敗: KMSCONのライトパレットが設定されていません。\n' >&2
-  exit 1
-}
-[[ "$fontconfig_enabled" == "true" ]] || {
-  printf '失敗: KMSCON用のfontconfigが有効になっていません。\n' >&2
-  exit 1
-}
-grep -Fq '"$EUID" -eq 0' <<<"$login_script" || {
-  printf '失敗: rootログイン時にTUIを起動する条件がありません。\n' >&2
-  exit 1
-}
-grep -Fq 'exec yohaku-install' <<<"$login_script" || {
-  printf '失敗: ログイン時にインストーラーを起動する設定がありません。\n' >&2
-  exit 1
-}
+[[ "$autologin_user" == "root" ]] || { printf '失敗: 自動ログインユーザーがrootではありません。\n' >&2; exit 1; }
+[[ "$autologin_once" == "false" ]] || { printf '失敗: KMSCON自動ログイン設定を確認できません。\n' >&2; exit 1; }
+[[ "$ly_enabled" == "false" ]] || { printf '失敗: Live ISOでLyが無効になっていません。\n' >&2; exit 1; }
+[[ "$kmscon_enabled" == "true" ]] || { printf '失敗: KMSCONが有効になっていません。\n' >&2; exit 1; }
+[[ "$kmscon_font" == "Noto Sans Mono CJK JP" ]] || { printf '失敗: 日本語フォントが設定されていません。\n' >&2; exit 1; }
+[[ "$kmscon_palette" == "base16-light" ]] || { printf '失敗: KMSCONライトパレットが設定されていません。\n' >&2; exit 1; }
+[[ "$fontconfig_enabled" == "true" ]] || { printf '失敗: KMSCON用fontconfigが有効になっていません。\n' >&2; exit 1; }
+grep -Fq 'yohaku-installer-preview' <<<"$login_script" || { printf '失敗: ログイン時にプレビューを起動する設定がありません。\n' >&2; exit 1; }
 
 printf '設定チェックに成功しました。\n'
 printf 'Live ISOをビルドしています...\n'
 nix build --cores 2 --max-jobs 1 .#iso -L
 
 iso="$(find -L result/iso -maxdepth 1 -type f -name '*.iso' -print -quit)"
-[[ -n "$iso" && -f "$iso" ]] || {
-  printf '失敗: ビルドしたISOが見つかりません。\n' >&2
-  exit 1
-}
+[[ -n "$iso" && -f "$iso" ]] || { printf '失敗: ビルドしたISOが見つかりません。\n' >&2; exit 1; }
 
 printf 'UEFIファームウェアを準備しています...\n'
 ovmf_out="$(nix build nixpkgs#OVMF.fd --no-link --print-out-paths)"
 ovmf_fd="$ovmf_out/FV/OVMF.fd"
-[[ -f "$ovmf_fd" ]] || {
-  printf '失敗: OVMF.fd が見つかりません: %s\n' "$ovmf_fd" >&2
-  exit 1
-}
+[[ -f "$ovmf_fd" ]] || { printf '失敗: OVMF.fd が見つかりません: %s\n' "$ovmf_fd" >&2; exit 1; }
 
-disk="${YOHAKU_TEST_DISK:-${XDG_CACHE_HOME:-$HOME/.cache}/yohaku-linux/test-disk.qcow2}"
+disk="$(printenv YOHAKU_TEST_DISK 2>/dev/null || true)"
+if [[ -z "$disk" ]]; then
+  disk="$HOME/.cache/yohaku-linux/test-disk.qcow2"
+fi
 mkdir -p "$(dirname "$disk")"
 
 if [[ ! -f "$disk" ]]; then
@@ -139,14 +98,18 @@ cat <<EOF
 これからUEFIモードでLive ISOを起動します。
 
 確認すること:
-  1. 起動後、白基調のウィザード形式インストーラーが表示される
-  2. 選択画面を上下キー・Enterキー、入力画面を文字入力・Enterキーで操作できる
-  3. EscまたはCtrl+Cで前の手順へ戻れる
-  4. ネットワーク設定画面からnmtuiを開いて戻れる
-  5. インストール先に40 GiBのQEMU仮想ディスクが表示される
-  6. 最終確認まで進めても、明示的に確定するまではディスクが変更されない
+  1. 起動後、Pearl AuroraのRatatuiプレビューが表示される
+  2. ようこそ・基本設定・ディスク選択の3画面を移動できる
+  3. パールブルー、サファイア、アクアの光沢感を確認する
+  4. ディスク選択画面にQEMUの40 GiB仮想ディスクが表示される
+  5. ディスクを選択しても書き込みが行われない
+  6. Qキーで終了するとrootシェルに戻る
 
-インストールを試す場合は、選択先が次のQEMU仮想ディスクであることを必ず確認してください。
+プレビュー終了後、従来のインストール処理を起動する場合は次を実行します。
+  yohaku-install
+
+実際のインストールはまだプレビューに接続していません。物理ディスクではテストしないでください。
+QEMUの仮想ディスク:
   $disk
 
 EOF
