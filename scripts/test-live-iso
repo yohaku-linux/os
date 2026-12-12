@@ -10,6 +10,7 @@ if [[ ! -f flake.lock ]]; then
 fi
 
 printf 'Live ISOの設定とインストーラーの構文を確認しています...\n'
+bash -n scripts/test-live-iso
 bash -n scripts/yohaku-install
 
 autologin_user="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.getty.autologinUser)"
