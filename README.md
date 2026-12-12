@@ -37,7 +37,7 @@ TUI自動起動を含むLive ISOは、次のスクリプトで設定検証・ISO
 bash scripts/test-live-iso
 ```
 
-このスクリプトはインストーラーのBash構文とLive ISOの起動設定を確認してからISOをビルドし、OVMFを使ったUEFI QEMUを起動します。QEMUには40 GiBのテスト用仮想ディスクを接続します。既定のディスク保存先は `~/.cache/yohaku-linux/test-disk.qcow2` です。
+このスクリプトは既存インストールスクリプトのBash構文、Ratatuiプレビューの依存関係とLive ISOの起動設定を確認してからISOをビルドし、OVMFを使ったUEFI QEMUを起動します。QEMUには40 GiBのテスト用仮想ディスクを接続します。既定のディスク保存先は `~/.cache/yohaku-linux/test-disk.qcow2` です（`XDG_CACHE_HOME` が設定されている場合はそちらを使います）。
 
 ## Live ISOの動作確認状況
 
