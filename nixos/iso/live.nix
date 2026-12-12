@@ -31,8 +31,13 @@
 
   services.getty = {
     autologinUser = lib.mkForce "root";
-    autologinOnce = false;
+    autologinOnce = true;
   };
+
+  # KMSCON's one-time autologin helper calls touch before login.
+  # Its systemd service needs coreutils explicitly on PATH.
+  systemd.services."kmsconvt@".environment.PATH =
+    lib.makeBinPath [ pkgs.coreutils ];
 
   # KMSCON starts a login shell on tty1. Start the installer from that shell.
   programs.bash.loginShellInit = ''
