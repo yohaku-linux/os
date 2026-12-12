@@ -12,6 +12,18 @@ fi
 printf 'Live ISOの設定とインストーラーの構文を確認しています...\n'
 bash -n scripts/test-live-iso
 bash -n scripts/yohaku-install
+grep -Fq 'screen_color = (BLACK,WHITE,OFF)' scripts/yohaku-install || {
+  printf '失敗: インストーラーの白基調テーマが設定されていません。\\n' >&2
+  exit 1
+}
+grep -Fq 'step_title 7 "最終確認"' scripts/yohaku-install || {
+  printf '失敗: 7段階のウィザード画面が見つかりません。\\n' >&2
+  exit 1
+}
+grep -Fq 'time.timeZone = "${timezone}";' scripts/yohaku-install || {
+  printf '失敗: 選択したタイムゾーンをインストール先へ反映する設定がありません。\\n' >&2
+  exit 1
+}
 
 autologin_user="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.getty.autologinUser)"
 autologin_once="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.getty.autologinOnce)"
@@ -22,7 +34,7 @@ fontconfig_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.f
 login_script="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.programs.bash.loginShellInit)"
 
 [[ "$autologin_user" == "root" ]] || {
-  printf '失敗: tty1 の自動ログインユーザーが root ではありません。\n' >&2
+  printf '失敗: KMSCONの自動ログインユーザーが root ではありません。\n' >&2
   exit 1
 }
 [[ "$autologin_once" == "false" ]] || {
@@ -87,10 +99,11 @@ cat <<EOF
 これからUEFIモードでLive ISOを起動します。
 
 確認すること:
-  1. 起動後、LyやNiriではなくインストーラーTUIが表示される
-  2. 上下キーとEnterキーでメニューを操作できる
-  3. ネットワーク設定からnmtuiを開ける
+  1. 起動後、白基調のウィザード形式インストーラーが表示される
+  2. 「次へ」「戻る」で設定画面を順番に移動できる
+  3. ネットワーク設定画面からnmtuiを開いて戻れる
   4. インストール先に40 GiBのQEMU仮想ディスクが表示される
+  5. 最終確認まで進めても、明示的に確定するまではディスクが変更されない
 
 インストールを試す場合は、選択先が次のQEMU仮想ディスクであることを必ず確認してください。
   $disk
