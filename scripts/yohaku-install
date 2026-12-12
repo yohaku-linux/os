@@ -409,9 +409,7 @@ disk_step() {
 wizard() {
   local step=1
   local result
-  local choice
   local confirmation
-  local summary
 
   while ((step <= 7)); do
     case "$step" in
