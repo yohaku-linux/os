@@ -39,8 +39,6 @@ set_terminal_theme() {
   export GUM_CHOOSE_HEADER_BACKGROUND="$BACKGROUND"
   export GUM_CHOOSE_ITEM_FOREGROUND="$TEXT"
   export GUM_CHOOSE_ITEM_BACKGROUND="$BACKGROUND"
-  export GUM_CHOOSE_ITEM_FOREGROUND="$TEXT"
-  export GUM_CHOOSE_ITEM_BACKGROUND="$BACKGROUND"
   export GUM_CHOOSE_SELECTED_FOREGROUND="$ACCENT"
   export GUM_CHOOSE_SELECTED_BACKGROUND="#EAF1FB"
 
@@ -54,10 +52,6 @@ set_terminal_theme() {
   export GUM_CONFIRM_SHOW_HELP=false
   export GUM_CONFIRM_PROMPT_FOREGROUND="$TEXT"
   export GUM_CONFIRM_PROMPT_BACKGROUND="$BACKGROUND"
-  export GUM_CONFIRM_SELECTED_FOREGROUND="#FFFFFF"
-  export GUM_CONFIRM_SELECTED_BACKGROUND="$ACCENT"
-  export GUM_CONFIRM_UNSELECTED_FOREGROUND="$TEXT"
-  export GUM_CONFIRM_UNSELECTED_BACKGROUND="$BACKGROUND"
   export GUM_CONFIRM_SELECTED_FOREGROUND="#FFFFFF"
   export GUM_CONFIRM_SELECTED_BACKGROUND="$ACCENT"
   export GUM_CONFIRM_UNSELECTED_FOREGROUND="$TEXT"
@@ -127,6 +121,13 @@ prompt_choice() {
   local header="$1"
   shift
   gum choose --height 8 --header "$header" "$@"
+}
+
+confirm_yes_no() {
+  local prompt="$1"
+  local affirmative="${2:-はい}"
+  local negative="${3:-戻る}"
+  gum confirm --affirmative "$affirmative" --negative "$negative" "$prompt"
 }
 
 network_available() {
@@ -397,7 +398,7 @@ disk_step() {
   printf '\n'
   render_footer "Enter 続ける   Ctrl+C ディスクを選び直す"
 
-  if ! gum confirm "このディスクをインストール先にしますか？"; then
+  if ! confirm_yes_no "このディスクをインストール先にしますか？" "このディスクを使う" "選び直す"; then
     return 2
   fi
 
@@ -420,7 +421,7 @@ wizard() {
         show_note "ネットワーク、タイムゾーン、アカウント、PCの名前、インストール先を設定します。"
         printf '\n'
         render_footer "Enter 開始   Ctrl+C 終了"
-        if gum confirm "セットアップを開始しますか？"; then
+        if confirm_yes_no "セットアップを開始しますか？" "始める" "終了する"; then
           step=2
         else
           return 1
@@ -480,7 +481,7 @@ wizard() {
         printf '\n'
         render_footer "Enter 次へ   Ctrl+C 設定を戻る"
 
-        if ! gum confirm "この内容でインストールを開始しますか？"; then
+        if ! confirm_yes_no "この内容でインストールを開始しますか？" "インストールへ進む" "設定を戻す"; then
           step=6
           continue
         fi
@@ -708,7 +709,7 @@ install_system() {
   gum style --foreground "$MUTED" "再起動する前に、Live USBを取り外してください。"
   printf '\n'
 
-  if gum confirm "インストール先をアンマウントして再起動しますか？"; then
+  if confirm_yes_no "インストール先をアンマウントして再起動しますか？" "再起動" "あとで行う"; then
     if ! run_logged "インストール先をアンマウントしています" umount -R /mnt; then
       show_error "アンマウントに失敗しました。再起動は行いません。"
       return 1
