@@ -36,6 +36,22 @@ grep -Fq 'gum spin' scripts/yohaku-install || {
   printf '失敗: Gumの処理中表示が見つかりません。\n' >&2
   exit 1
 }
+grep -Fq 'confirm_yes_no()' scripts/yohaku-install || {
+  printf '失敗: 日本語の確認操作が見つかりません。\n' >&2
+  exit 1
+}
+grep -Fq -- '--affirmative' scripts/yohaku-install || {
+  printf '失敗: 確認ボタンの日本語ラベルが設定されていません。\n' >&2
+  exit 1
+}
+grep -Fq 'GUM_CHOOSE_ITEM_FOREGROUND' scripts/yohaku-install || {
+  printf '失敗: Gumの選択肢テーマが設定されていません。\n' >&2
+  exit 1
+}
+grep -Fq 'GUM_CONFIRM_SELECTED_BACKGROUND' scripts/yohaku-install || {
+  printf '失敗: Gumの確認ボタンテーマが設定されていません。\n' >&2
+  exit 1
+}
 grep -Fq 'ERASE $INSTALL_DISK' scripts/yohaku-install || {
   printf '失敗: ディスク消去の確認が見つかりません。\n' >&2
   exit 1
