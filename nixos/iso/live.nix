@@ -34,14 +34,10 @@
     autologinOnce = true;
   };
 
-  # KMSCON's one-time autologin helper calls touch before login.
-  # Its systemd service needs coreutils explicitly on PATH.
-  systemd.services."kmsconvt@".environment.PATH =
-    lib.makeBinPath [ pkgs.coreutils ];
 
   # KMSCON starts a login shell on tty1. Start the installer from that shell.
   programs.bash.loginShellInit = ''
-    if [[ "''${TTY:-}" == "tty1" && -z "''${YOHAKU_INSTALLER_AUTOSTARTED:-}" ]]; then
+    if [[ "$(tty 2>/dev/null || true)" == "/dev/tty1" && -z "''${YOHAKU_INSTALLER_AUTOSTARTED:-}" ]]; then
       export YOHAKU_INSTALLER_AUTOSTARTED=1
       exec yohaku-install
     fi
