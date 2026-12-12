@@ -316,24 +316,18 @@ fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
         sections[3],
     );
 
-    let keycap = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Length(1),
-        ])
-        .split(sections[5]);
     frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            "  Enter  ",
-            Style::default()
-                .fg(Palette::SAPPHIRE)
-                .bg(Palette::SOFT_BLUE)
-                .add_modifier(Modifier::BOLD),
-        )))
+        Paragraph::new(Line::from(vec![
+            Span::styled(
+                "Enter",
+                Style::default()
+                    .fg(Palette::SAPPHIRE)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(" で開始", Style::default().fg(Palette::MUTED)),
+        ]))
         .alignment(Alignment::Center),
-        keycap[1],
+        sections[5],
     );
 }
 
@@ -484,7 +478,7 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
     };
     frame.render_widget(
         Paragraph::new(message)
-            .style(Style::default().fg(Color::Rgb(130, 151, 174)))
+            .style(Style::default().fg(Color::Rgb(142, 160, 180)))
             .alignment(Alignment::Center),
         area,
     );
