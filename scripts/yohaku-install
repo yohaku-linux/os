@@ -1,40 +1,77 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-APP_NAME="Yohaku Linux インストーラー"
+APP_NAME="Yohaku Linux セットアップ"
+BACKTITLE="Yohaku Linux  |  インストール"
 export LANG="${LANG:-ja_JP.UTF-8}"
 export LC_ALL="${LC_ALL:-ja_JP.UTF-8}"
 
+RUNTIME_DIR=""
+INSTALL_DISK=""
+INSTALL_TIMEZONE="Asia/Tokyo"
+INSTALL_USERNAME=""
+INSTALL_HOSTNAME="yohaku"
+INSTALL_PASSWORD=""
+
+cleanup() {
+  unset INSTALL_PASSWORD
+  [[ -z "$RUNTIME_DIR" ]] || rm -rf -- "$RUNTIME_DIR"
+  dialog --clear 2>/dev/null || true
+}
+trap cleanup EXIT
+
 show_message() {
-  dialog --clear --title "$APP_NAME" --msgbox "$1" 10 76
+  dialog --clear --backtitle "$BACKTITLE" --title "$1" --msgbox "$2" 12 76
 }
 
 show_error() {
-  dialog --clear --title "$APP_NAME - エラー" --msgbox "$1" 10 76 || true
+  dialog --clear --backtitle "$BACKTITLE" --title "確認が必要です" --msgbox "$1" 12 76 || true
 }
 
-ui_menu() {
-  dialog --clear --stdout --title "$APP_NAME" --menu "$1" 18 78 8 "${@:2}"
+step_title() {
+  printf '%02d / 07   %s' "$1" "$2"
 }
 
-ui_input() {
-  dialog --clear --stdout --title "$APP_NAME" --inputbox "$1" 10 76 "${2:-}"
+step_message() {
+  local number="$1"
+  local heading="$2"
+  local message="$3"
+  dialog --clear --backtitle "$BACKTITLE" \
+    --title "$(step_title "$number" "$heading")" \
+    --msgbox "$message" 13 76
 }
 
-run_logged() {
-  local title="$1"
-  shift
-  local log
-  log="$(mktemp)"
-
-  if "$@" >"$log" 2>&1; then
-    rm -f "$log"
-    return 0
-  fi
-
-  dialog --clear --title "$title - エラー" --textbox "$log" 22 78 || true
-  rm -f "$log"
-  return 1
+init_ui() {
+  RUNTIME_DIR="$(mktemp -d)"
+  cat >"$RUNTIME_DIR/dialogrc" <<'DIALOGRC'
+aspect = 0
+use_shadow = OFF
+use_colors = ON
+screen_color = (BLACK,WHITE,OFF)
+shadow_color = (WHITE,WHITE,OFF)
+dialog_color = (BLACK,WHITE,OFF)
+title_color = (BLUE,WHITE,ON)
+border_color = (BLUE,WHITE,OFF)
+button_active_color = (WHITE,BLUE,ON)
+button_inactive_color = (BLACK,WHITE,OFF)
+button_key_active_color = (YELLOW,BLUE,ON)
+button_key_inactive_color = (BLUE,WHITE,ON)
+button_label_active_color = (WHITE,BLUE,ON)
+button_label_inactive_color = (BLACK,WHITE,OFF)
+inputbox_color = (BLACK,WHITE,OFF)
+inputbox_border_color = (BLUE,WHITE,OFF)
+searchbox_color = (BLACK,WHITE,OFF)
+searchbox_title_color = (BLUE,WHITE,ON)
+position_indicator_color = (BLUE,WHITE,ON)
+menubox_color = (BLACK,WHITE,OFF)
+menubox_border_color = (BLUE,WHITE,OFF)
+item_color = (BLACK,WHITE,OFF)
+item_selected_color = (WHITE,BLUE,ON)
+tag_color = (BLUE,WHITE,ON)
+tag_selected_color = (WHITE,BLUE,ON)
+gauge_color = (BLUE,WHITE,ON)
+DIALOGRC
+  export DIALOGRC="$RUNTIME_DIR/dialogrc"
 }
 
 network_available() {
@@ -42,45 +79,114 @@ network_available() {
     https://github.com/NixOS/nixpkgs >/dev/null 2>&1
 }
 
-network_menu() {
-  local action
-  while true; do
-    action="$(ui_menu "ネットワークを設定・確認します。\n\nWi-Fiの接続には「ネットワーク設定を開く」を選択してください。" \
-      setup "Wi-Fi・ネットワーク設定を開く" \
-      status "接続状態を確認する" \
-      back "メインメニューに戻る")" || return 0
+network_step() {
+  while ! network_available; do
+    if ! dialog --clear --backtitle "$BACKTITLE" \
+      --title "$(step_title 2 "ネットワーク")" \
+      --ok-label "設定を開く" --cancel-label "戻る" \
+      --yesno "インストールにはインターネット接続が必要です。\n\nネットワーク設定を開きます。Wi-Fiの場合は接続先を選び、必要な情報を入力してください。" 13 76; then
+      return 1
+    fi
 
-    case "$action" in
-      setup)
-        dialog --clear
-        nmtui
-        ;;
-      status)
-        local status
-        status="$(nmcli device status 2>&1 || true)"
-        status+=$'\n\nインターネット接続確認: '
-        if network_available; then
-          status+="接続できています"
-        else
-          status+="接続できません"
-        fi
-        dialog --clear --title "ネットワーク状態" --msgbox "$status" 20 78
-        ;;
-      back)
+    dialog --clear --backtitle "$BACKTITLE"
+    nmtui
+
+    if ! network_available; then
+      if ! dialog --clear --backtitle "$BACKTITLE" \
+        --title "接続を確認できません" \
+        --yes-label "もう一度設定する" --no-label "前の画面へ" \
+        --yesno "GitHubへのHTTPS接続を確認できませんでした。\n\nネットワーク設定をやり直しますか？" 11 76; then
+        return 1
+      fi
+    fi
+  done
+
+  step_message 2 "ネットワーク" \
+    "インターネット接続を確認しました。\n\n次の画面へ進みます。"
+}
+
+timezone_step() {
+  local value
+  while true; do
+    if value="$(dialog --clear --stdout --backtitle "$BACKTITLE" \
+      --title "$(step_title 3 "タイムゾーン")" \
+      --ok-label "次へ" --cancel-label "戻る" \
+      --inputbox "このPCで使用するタイムゾーンを入力してください。\n\n日本の場合は Asia/Tokyo です。" 12 76 "$INSTALL_TIMEZONE")"; then
+      if [[ "$value" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] \
+        && [[ -f "/usr/share/zoneinfo/$value" ]]; then
+        INSTALL_TIMEZONE="$value"
         return 0
-        ;;
-    esac
+      fi
+      show_error "タイムゾーンを確認できません。\n\n例: Asia/Tokyo、UTC、Europe/London"
+    else
+      return 1
+    fi
   done
 }
 
-ensure_network() {
-  while ! network_available; do
-    if dialog --clear --title "ネットワーク接続が必要です" \
-      --yesno "Yohaku Linuxのインストールにはインターネット接続が必要です。\n\nネットワーク設定を開きますか？" 12 76; then
-      dialog --clear
-      nmtui
+account_step() {
+  local username
+  local password
+  local confirmation
+
+  if ! username="$(dialog --clear --stdout --backtitle "$BACKTITLE" \
+    --title "$(step_title 4 "ユーザーアカウント")" \
+    --ok-label "次へ" --cancel-label "戻る" \
+    --inputbox "ログインに使用するユーザー名を入力してください。\n\n小文字英字で始め、英小文字・数字・アンダースコア・ハイフンを使用できます。" 12 76 "$INSTALL_USERNAME")"; then
+    return 1
+  fi
+
+  if [[ ! "$username" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+    show_error "ユーザー名が正しくありません。\n\n小文字英字またはアンダースコアで始めてください。"
+    return 2
+  fi
+
+  while true; do
+    if ! password="$(dialog --clear --stdout --backtitle "$BACKTITLE" \
+      --title "$(step_title 4 "ユーザーアカウント")" \
+      --ok-label "次へ" --cancel-label "戻る" \
+      --passwordbox "ユーザー「$username」のログインパスワードを入力してください。" 10 76)"; then
+      return 1
+    fi
+
+    if ! confirmation="$(dialog --clear --stdout --backtitle "$BACKTITLE" \
+      --title "$(step_title 4 "ユーザーアカウント")" \
+      --ok-label "確認" --cancel-label "戻る" \
+      --passwordbox "確認のため、同じパスワードをもう一度入力してください。" 10 76)"; then
+      unset password
+      return 1
+    fi
+
+    if [[ -z "$password" ]]; then
+      show_error "パスワードを空にはできません。"
+    elif [[ "$password" == *:* ]]; then
+      show_error "パスワードにコロン（:）は使用できません。"
+    elif [[ "$password" != "$confirmation" ]]; then
+      show_error "パスワードが一致しません。もう一度入力してください。"
     else
-      show_error "ネットワークに接続できないため、インストールを開始できません。\n\nメインメニューからネットワーク設定を開いてください。"
+      INSTALL_USERNAME="$username"
+      INSTALL_PASSWORD="$password"
+      unset password confirmation
+      return 0
+    fi
+
+    unset password confirmation
+  done
+}
+
+hostname_step() {
+  local value
+  while true; do
+    if value="$(dialog --clear --stdout --backtitle "$BACKTITLE" \
+      --title "$(step_title 5 "PCの名前")" \
+      --ok-label "次へ" --cancel-label "戻る" \
+      --inputbox "ネットワーク上でこのPCを識別する名前を入力してください。" 10 76 "$INSTALL_HOSTNAME")"; then
+      if [[ "$value" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
+        INSTALL_HOSTNAME="$value"
+        return 0
+      fi
+      show_error "ホスト名は小文字英数字とハイフンで指定してください。\n\n先頭と末尾は英数字にしてください。"
+    else
       return 1
     fi
   done
@@ -114,7 +220,7 @@ check_selected_disk() {
   }
 
   disk_size="$(blockdev --getsize64 "$disk")"
-  (( disk_size >= 20 * 1024 * 1024 * 1024 )) || {
+  ((disk_size >= 20 * 1024 * 1024 * 1024)) || {
     show_error "インストール先のディスクは20 GiB以上必要です。"
     return 1
   }
@@ -133,6 +239,142 @@ check_selected_disk() {
       return 1
     fi
   done < <(lsblk --noheadings --raw --paths --output NAME "$disk")
+}
+
+disk_step() {
+  local disk
+  local disk_details
+  local -a disk_options=()
+
+  find_install_disks
+  if ((${#candidate_disks[@]} == 0)); then
+    show_error "インストール可能な内蔵ディスクが見つかりません。\n\nUSB接続ディスクとリムーバブルディスクは候補から除外しています。"
+    return 1
+  fi
+
+  for disk in "${candidate_disks[@]}"; do
+    disk_details="$(lsblk --nodeps --noheadings --output SIZE,MODEL "$disk" | xargs)"
+    disk_options+=("$disk" "$disk_details")
+  done
+
+  while true; do
+    if ! disk="$(dialog --clear --stdout --backtitle "$BACKTITLE" \
+      --title "$(step_title 6 "インストール先")" \
+      --ok-label "このディスクを選択" --cancel-label "戻る" \
+      --menu "インストール先のディスクを選択してください。\n\n選択したディスクの内容はすべて消去されます。" \
+      18 78 8 "${disk_options[@]}")"; then
+      return 1
+    fi
+
+    if ! check_selected_disk "$disk"; then
+      continue
+    fi
+
+    disk_details="$(lsblk --output NAME,PATH,SIZE,MODEL,TYPE,MOUNTPOINTS "$disk")"
+    if dialog --clear --backtitle "$BACKTITLE" \
+      --title "ディスクの確認" \
+      --ok-label "このディスクを使う" --cancel-label "選び直す" \
+      --yesno "選択したディスクを確認してください。\n\n$disk_details\n\nこのディスク全体を初期化します。" 20 78; then
+      INSTALL_DISK="$disk"
+      return 0
+    fi
+  done
+}
+
+wizard() {
+  local step=0
+  local result
+  local confirmation
+  local summary
+
+  while ((step < 7)); do
+    case "$step" in
+      0)
+        if dialog --clear --backtitle "$BACKTITLE" \
+          --title "$(step_title 1 "ようこそ")" \
+          --yes-label "セットアップを始める" --no-label "終了する" \
+          --yesno "Yohaku Linuxのインストールを始めます。\n\nこれから必要な設定を順番に行います。\n\n・ネットワーク\n・タイムゾーン\n・ユーザーアカウント\n・PCの名前\n・インストール先ディスク\n\n設定内容はインストール開始前にまとめて確認できます。" 18 76; then
+          step=1
+        else
+          return 1
+        fi
+        ;;
+      1)
+        if network_step; then
+          step=2
+        else
+          step=0
+        fi
+        ;;
+      2)
+        if timezone_step; then
+          step=3
+        else
+          step=1
+        fi
+        ;;
+      3)
+        result=0
+        account_step || result=$?
+        if ((result == 0)); then
+          step=4
+        elif ((result == 1)); then
+          step=2
+        fi
+        ;;
+      4)
+        if hostname_step; then
+          step=5
+        else
+          step=3
+        fi
+        ;;
+      5)
+        if disk_step; then
+          step=6
+        else
+          step=4
+        fi
+        ;;
+      6)
+        summary="インストール内容\n\nタイムゾーン: $INSTALL_TIMEZONE\nユーザー名: $INSTALL_USERNAME\nPCの名前: $INSTALL_HOSTNAME\nインストール先: $INSTALL_DISK\n\nディスク構成\n・EFI: 1 GiB / FAT32\n・ルート: 残りすべて / ext4\n・ブートローダー: systemd-boot\n・Swap: なし\n\n選択したディスクのパーティションとデータはすべて消去されます。"
+        if dialog --clear --backtitle "$BACKTITLE" \
+          --title "$(step_title 7 "最終確認")" \
+          --yes-label "ディスク消去の確認へ" --no-label "戻る" \
+          --yesno "$summary" 22 78; then
+          if confirmation="$(dialog --clear --stdout --backtitle "$BACKTITLE" \
+            --title "ディスク消去の最終確認" \
+            --ok-label "確認する" --cancel-label "戻る" \
+            --inputbox "誤操作を防ぐため、次の文字列をそのまま入力してください。\n\nERASE $INSTALL_DISK" 12 76 "ERASE $INSTALL_DISK")"; then
+            if [[ "$confirmation" == "ERASE $INSTALL_DISK" ]]; then
+              return 0
+            fi
+            show_error "確認文字列が一致しません。\n\nディスクは変更していません。"
+          fi
+          step=5
+        else
+          step=5
+        fi
+        ;;
+    esac
+  done
+}
+
+run_logged() {
+  local title="$1"
+  shift
+  local log
+  log="$(mktemp)"
+
+  if "$@" >"$log" 2>&1; then
+    rm -f "$log"
+    return 0
+  fi
+
+  dialog --clear --backtitle "$BACKTITLE" \
+    --title "$title - エラー" --textbox "$log" 22 78 || true
+  rm -f "$log"
+  return 1
 }
 
 partition_and_format() {
@@ -172,6 +414,7 @@ partition_and_format() {
 write_nixos_configuration() {
   local username="$1"
   local host_name="$2"
+  local timezone="$3"
 
   nixos-generate-config --root /mnt
 
@@ -219,6 +462,7 @@ NIX
 { ... }:
 {
   networking.hostName = "${host_name}";
+  time.timeZone = "${timezone}";
 
   users.mutableUsers = true;
   users.users.${username} = {
@@ -235,52 +479,19 @@ NIX
 }
 
 set_user_password() {
-  local username="$1"
-  local password
-  local confirmation
+  local password="$INSTALL_PASSWORD"
 
-  while true; do
-    password="$(dialog --clear --stdout --title "ログインパスワードの設定" \
-      --passwordbox "ユーザー「$username」のログインパスワードを入力してください。" 10 76)" || return 1
-
-    confirmation="$(dialog --clear --stdout --title "パスワードの確認" \
-      --passwordbox "確認のため、同じパスワードをもう一度入力してください。" 10 76)" || {
-        unset password
-        return 1
-      }
-
-    if [[ -z "$password" ]]; then
-      show_error "パスワードを空にはできません。"
-    elif [[ "$password" == *:* ]]; then
-      show_error "パスワードにコロン（:）は使用できません。"
-    elif [[ "$password" != "$confirmation" ]]; then
-      show_error "パスワードが一致しません。もう一度入力してください。"
-    else
-      break
-    fi
-    unset password confirmation
-  done
-
-  if printf '%s:%s\n' "$username" "$password" | nixos-enter --root /mnt -c chpasswd; then
-    unset password confirmation
+  if printf '%s:%s\n' "$INSTALL_USERNAME" "$password" | nixos-enter --root /mnt -c chpasswd; then
+    unset password INSTALL_PASSWORD
     return 0
   fi
 
-  unset password confirmation
-  show_error "パスワードを設定できませんでした。\n\nLive環境から再度設定してください。"
+  unset password INSTALL_PASSWORD
+  show_error "パスワードを設定できませんでした。\n\nインストール先は /mnt にマウントされたままです。"
   return 1
 }
 
-install_flow() {
-  local -a candidate_disks
-  local -a disk_options
-  local disk
-  local disk_details
-  local confirmation
-  local username
-  local host_name
-  local summary
-
+install_system() {
   if [[ ! -d /sys/firmware/efi ]]; then
     show_error "Yohaku LinuxのインストールにはUEFI起動が必要です。\n\nLive ISOをUEFIモードで起動し直してください。"
     return 1
@@ -303,64 +514,23 @@ install_flow() {
     return 1
   fi
 
-  if ! ensure_network; then
+  if ! network_available; then
+    show_error "インターネット接続を確認できません。\n\nインストールを開始できません。"
     return 1
   fi
 
-  find_install_disks
-  if (( ${#candidate_disks[@]} == 0 )); then
-    show_error "インストール可能な内蔵ディスクが見つかりません。\n\nUSB接続ディスクは候補から除外しています。"
+  dialog --clear --backtitle "$BACKTITLE" \
+    --title "ディスクの準備" \
+    --infobox "選択したディスクにパーティションを作成しています。\n\n処理が完了するまで電源を切らないでください。" 8 76
+  if ! run_logged "ディスクの準備" partition_and_format "$INSTALL_DISK"; then
     return 1
   fi
 
-  disk_options=()
-  for disk in "${candidate_disks[@]}"; do
-    disk_details="$(lsblk --nodeps --noheadings --output SIZE,MODEL "$disk" | xargs)"
-    disk_options+=("$disk" "$disk_details")
-  done
-
-  disk="$(ui_menu "インストール先のディスクを選択してください。\n\n選択したディスクの全データと全パーティションを消去します。" "${disk_options[@]}")" || return 0
-
-  if ! check_selected_disk "$disk"; then
-    return 1
-  fi
-
-  disk_details="$(lsblk --output NAME,PATH,SIZE,MODEL,TYPE,MOUNTPOINTS "$disk")"
-  if ! dialog --clear --title "インストール先の確認" \
-    --yesno "次のディスクをインストール先にします。\n\n$disk_details\n\nこのディスク全体を初期化します。続行しますか？" 18 78; then
-    return 0
-  fi
-
-  confirmation="$(ui_input "誤操作を防ぐため、次の文字列をそのまま入力してください。\n\nERASE $disk" "ERASE $disk")" || return 0
-  if [[ "$confirmation" != "ERASE $disk" ]]; then
-    show_error "確認文字列が一致しません。\n\nディスクは変更していません。"
-    return 1
-  fi
-
-  username="$(ui_input "作成するユーザー名を入力してください。\n\n小文字英字・数字・アンダースコア・ハイフンが使用できます。" "")" || return 0
-  if [[ ! "$username" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
-    show_error "ユーザー名が正しくありません。"
-    return 1
-  fi
-
-  host_name="$(ui_input "このPCのホスト名を入力してください。" "yohaku")" || return 0
-  if [[ ! "$host_name" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
-    show_error "ホスト名は小文字英数字とハイフンで指定してください。\n\n先頭と末尾は英数字にしてください。"
-    return 1
-  fi
-
-  summary="インストール内容を確認してください。\n\nインストール先: $disk\nユーザー名: $username\nホスト名: $host_name\n\nディスク構成:\n  EFI: 1 GiB / FAT32\n  ルート: 残りすべて / ext4\n  ブートローダー: systemd-boot\n  Swap: なし\n\nインストールを開始すると、選択したディスクの内容はすべて消去されます。"
-  if ! dialog --clear --title "最終確認" --yesno "$summary" 22 78; then
-    return 0
-  fi
-
-  dialog --clear --title "ディスクの準備" --infobox "パーティションを作成してフォーマットしています。\n\nディスクの操作が完了するまで電源を切らないでください。" 8 76
-  if ! run_logged "ディスクの準備" partition_and_format "$disk"; then
-    return 1
-  fi
-
-  dialog --clear --title "システム設定" --infobox "NixOSのハードウェア設定とYohaku Linuxの設定を作成しています。" 6 76
-  if ! run_logged "システム設定" write_nixos_configuration "$username" "$host_name"; then
+  dialog --clear --backtitle "$BACKTITLE" \
+    --title "システム設定" \
+    --infobox "ハードウェア設定とYohaku Linuxの設定を作成しています。" 6 76
+  if ! run_logged "システム設定" write_nixos_configuration \
+    "$INSTALL_USERNAME" "$INSTALL_HOSTNAME" "$INSTALL_TIMEZONE"; then
     return 1
   fi
 
@@ -370,33 +540,35 @@ install_flow() {
   fi
 
   if ! (nixos-install --root /mnt --flake "/mnt/etc/nixos#yohaku" --no-root-passwd 2>&1 |
-    dialog --clear --title "Yohaku Linuxをインストール中" --programbox 22 78); then
+    dialog --clear --backtitle "$BACKTITLE" \
+      --title "Yohaku Linuxをインストール中" --programbox 22 78); then
     show_error "NixOSのインストールに失敗しました。\n\n画面に表示されたログを確認してください。インストール先は /mnt にマウントされたままです。"
     return 1
   fi
 
-  if ! set_user_password "$username"; then
+  if ! set_user_password; then
     return 1
   fi
 
-  dialog --clear --title "インストール完了" \
-    --msgbox "Yohaku Linuxのインストールが完了しました。\n\nユーザー名: $username\nホスト名: $host_name\n\n再起動する前に、Live USBを取り外してください。" 12 76
+  dialog --clear --backtitle "$BACKTITLE" \
+    --title "インストール完了" \
+    --msgbox "Yohaku Linuxのインストールが完了しました。\n\nユーザー名: $INSTALL_USERNAME\nPCの名前: $INSTALL_HOSTNAME\nタイムゾーン: $INSTALL_TIMEZONE\n\n再起動する前に、Live USBを取り外してください。" 14 76
 
-  if dialog --clear --title "再起動" \
-    --yesno "インストール先をアンマウントして、PCを再起動しますか？" 9 68; then
+  if dialog --clear --backtitle "$BACKTITLE" \
+    --title "再起動" --yes-label "アンマウントして再起動" --no-label "終了する" \
+    --yesno "インストール先をアンマウントして、PCを再起動しますか？" 10 76; then
     if ! run_logged "アンマウント" umount -R /mnt; then
       show_error "アンマウントに失敗しました。再起動は行いません。"
       return 1
     fi
     systemctl reboot
   else
-    show_message "インストール先は /mnt にマウントされたままです。\n\n再起動する前に、次のコマンドでアンマウントしてください。\n\numount -R /mnt"
+    show_message "セットアップを終了しました" \
+      "インストール先は /mnt にマウントされたままです。\n\n再起動する前に、次のコマンドでアンマウントしてください。\n\numount -R /mnt"
   fi
 }
 
 main() {
-  local action
-
   if [[ ${EUID} -ne 0 ]]; then
     command -v sudo >/dev/null 2>&1 || {
       printf 'エラー: root権限が必要です。sudo が見つかりません。\n' >&2
@@ -412,37 +584,18 @@ main() {
     fi
   done
 
-  while true; do
-    action="$(ui_menu "USBから起動しました。\n\nキーボードの上下キーで項目を選び、Enterキーで決定してください。" \
-      install "Yohaku Linuxをインストールする" \
-      network "ネットワークを設定する" \
-      shell "シェルを開く（上級者向け）" \
-      reboot "PCを再起動する" \
-      poweroff "PCの電源を切る")" || return 0
+  init_ui
+  if ! wizard; then
+    show_message "セットアップを終了しました" \
+      "インストールは開始していません。\n\n必要になったら、もう一度セットアップを起動してください。"
+    return 0
+  fi
 
-    case "$action" in
-      install)
-        install_flow || true
-        ;;
-      network)
-        network_menu
-        ;;
-      shell)
-        clear
-        bash --noprofile --norc
-        ;;
-      reboot)
-        if dialog --clear --title "再起動" --yesno "PCを再起動しますか？" 8 60; then
-          systemctl reboot
-        fi
-        ;;
-      poweroff)
-        if dialog --clear --title "電源オフ" --yesno "PCの電源を切りますか？" 8 60; then
-          systemctl poweroff
-        fi
-        ;;
-    esac
-  done
+  if ! install_system; then
+    show_message "インストールを完了できませんでした" \
+      "表示されたエラーを確認してください。\n\nディスク操作が始まった後に失敗した場合は、インストール先が /mnt にマウントされたままになっている可能性があります。"
+    return 1
+  fi
 }
 
 main "$@"
