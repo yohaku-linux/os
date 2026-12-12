@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$repo_root"
+
+printf 'Live ISOの設定とインストーラーの構文を確認しています...\n'
+bash -n scripts/yohaku-install
+
+autologin_user="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.getty.autologinUser)"
+autologin_once="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.getty.autologinOnce)"
+ly_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.displayManager.ly.enable)"
+login_script="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.programs.bash.loginShellInit)"
+
+[[ "$autologin_user" == "root" ]] || {
+  printf '失敗: tty1 の自動ログインユーザーが root ではありません。\n' >&2
+  exit 1
+}
+[[ "$autologin_once" == "true" ]] || {
+  printf '失敗: 自動ログインが一度だけに制限されていません。\n' >&2
+  exit 1
+}
+[[ "$ly_enabled" == "false" ]] || {
+  printf '失敗: Live ISOでLyが無効になっていません。\n' >&2
+  exit 1
+}
+grep -Fq 'exec yohaku-install' <<<"$login_script" || {
+  printf '失敗: ログイン時にインストーラーを起動する設定がありません。\n' >&2
+  exit 1
+}
+
+printf '設定チェックに成功しました。\n'
+printf 'Live ISOをビルドしています...\n'
+nix build --cores 2 --max-jobs 1 .#iso -L
+
+iso="$(find -L result/iso -maxdepth 1 -type f -name '*.iso' -print -quit)"
+[[ -n "$iso" && -f "$iso" ]] || {
+  printf '失敗: ビルドしたISOが見つかりません。\n' >&2
+  exit 1
+}
+
+printf 'UEFIファームウェアを準備しています...\n'
+ovmf_out="$(nix build nixpkgs#OVMF.fd --no-link --print-out-paths)"
+ovmf_fd="$ovmf_out/FV/OVMF.fd"
+[[ -f "$ovmf_fd" ]] || {
+  printf '失敗: OVMF.fd が見つかりません: %s\n' "$ovmf_fd" >&2
+  exit 1
+}
+
+disk="${YOHAKU_TEST_DISK:-${XDG_CACHE_HOME:-$HOME/.cache}/yohaku-linux/test-disk.qcow2}"
+mkdir -p "$(dirname "$disk")"
+
+if [[ ! -f "$disk" ]]; then
+  printf 'QEMU用の40 GiB仮想ディスクを作成しています: %s\n' "$disk"
+  nix shell nixpkgs#qemu --command qemu-img create -f qcow2 "$disk" 40G
+else
+  printf '既存のQEMUテストディスクを使用します: %s\n' "$disk"
+fi
+
+cat <<EOF
+
+これからUEFIモードでLive ISOを起動します。
+
+確認すること:
+  1. 起動後、LyやNiriではなくインストーラーTUIが表示される
+  2. 上下キーとEnterキーでメニューを操作できる
+  3. ネットワーク設定からnmtuiを開ける
+  4. インストール先に40 GiBのQEMU仮想ディスクが表示される
+
+インストールを試す場合は、選択先が次のQEMU仮想ディスクであることを必ず確認してください。
+  $disk
+
+EOF
+
+nix shell nixpkgs#qemu --command qemu-system-x86_64 \
+  -enable-kvm \
+  -machine q35 \
+  -bios "$ovmf_fd" \
+  -m 4096 \
+  -smp 4 \
+  -device qemu-xhci,id=xhci \
+  -device usb-tablet,bus=xhci.0 \
+  -device virtio-vga \
+  -display gtk \
+  -nic user,model=virtio-net-pci \
+  -drive "file=$disk,if=virtio,format=qcow2" \
+  -cdrom "$iso" \
+  -boot order=d
