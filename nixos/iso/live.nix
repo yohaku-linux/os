@@ -11,15 +11,29 @@
   services.displayManager.ly.enable = lib.mkForce false;
   services.displayManager.autoLogin.enable = lib.mkForce false;
 
+  # KMSCON uses fontconfig/Pango and can render Japanese CJK glyphs.
+  # The in-kernel virtual console's standard bitmap fonts do not provide
+  # the full Japanese glyph set needed by the installer.
+  fonts.fontconfig.enable = true;
+  services.kmscon = {
+    enable = true;
+    config = {
+      font-engine = "pango";
+      font-name = "Noto Sans Mono CJK JP";
+      font-size = 16;
+      xkb-layout = "jp";
+      xkb-model = "jp106";
+    };
+  };
+
   services.getty = {
     autologinUser = lib.mkForce "root";
     autologinOnce = true;
   };
 
-  # The Live ISO's first root login is performed automatically on tty1.
-  # Start the installer from that login shell instead of showing a prompt.
+  # KMSCON starts a login shell on tty1. Start the installer from that shell.
   programs.bash.loginShellInit = ''
-    if [[ "''${TTY:-}" == "tty1" && -z "''${YOHAKU_INSTALLER_AUTOSTARTED:-}" ]]; then
+    if [[ "$(tty 2>/dev/null || true)" == "/dev/tty1" && -z "''${YOHAKU_INSTALLER_AUTOSTARTED:-}" ]]; then
       export YOHAKU_INSTALLER_AUTOSTARTED=1
       exec yohaku-install
     fi
