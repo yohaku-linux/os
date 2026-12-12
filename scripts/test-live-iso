@@ -44,7 +44,7 @@ grep -Fq -- '"--bytes"' installer-ui/src/main.rs || {
 if grep -Eq 'READ ONLY|DESIGN PREVIEW|draw_progress' installer-ui/src/main.rs; then
   printf '失敗: 不要な状態ラベルまたは左側のステップ一覧が残っています。\n' >&2
   exit 1
-}
+fi
 grep -Fq 'ERASE $INSTALL_DISK' scripts/yohaku-install || {
   printf '失敗: 既存インストーラーのディスク消去確認が見つかりません。\n' >&2
   exit 1
