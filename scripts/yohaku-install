@@ -240,10 +240,10 @@ set_user_password() {
   local confirmation
 
   while true; do
-    password="$(dialog --clear --stdout --insecure --title "ログインパスワードの設定" \
+    password="$(dialog --clear --stdout --title "ログインパスワードの設定" \
       --passwordbox "ユーザー「$username」のログインパスワードを入力してください。" 10 76)" || return 1
 
-    confirmation="$(dialog --clear --stdout --insecure --title "パスワードの確認" \
+    confirmation="$(dialog --clear --stdout --title "パスワードの確認" \
       --passwordbox "確認のため、同じパスワードをもう一度入力してください。" 10 76)" || {
         unset password
         return 1
