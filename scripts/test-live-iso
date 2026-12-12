@@ -82,7 +82,11 @@ ovmf_fd="$ovmf_out/FV/OVMF.fd"
 
 disk="$(printenv YOHAKU_TEST_DISK 2>/dev/null || true)"
 if [[ -z "$disk" ]]; then
-  disk="$HOME/.cache/yohaku-linux/test-disk.qcow2"
+  cache_home="$(printenv XDG_CACHE_HOME 2>/dev/null || true)"
+  if [[ -z "$cache_home" ]]; then
+    cache_home="$HOME/.cache"
+  fi
+  disk="$cache_home/yohaku-linux/test-disk.qcow2"
 fi
 mkdir -p "$(dirname "$disk")"
 
