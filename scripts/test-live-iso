@@ -25,8 +25,8 @@ login_script="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.programs
   printf '失敗: tty1 の自動ログインユーザーが root ではありません。\n' >&2
   exit 1
 }
-[[ "$autologin_once" == "true" ]] || {
-  printf '失敗: 自動ログインが一度だけに制限されていません。\n' >&2
+[[ "$autologin_once" == "false" ]] || {
+  printf '失敗: KMSCONの自動ログインが常時有効になっていません。\n' >&2
   exit 1
 }
 [[ "$ly_enabled" == "false" ]] || {
