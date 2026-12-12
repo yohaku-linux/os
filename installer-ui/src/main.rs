@@ -715,6 +715,7 @@ fn parse_lsblk_pairs(record: &str) -> HashMap<String, String> {
 fn load_disks() -> Vec<Disk> {
     let output = match Command::new("lsblk")
         .args([
+            "--bytes",
             "--nodeps",
             "--paths",
             "--noheadings",
