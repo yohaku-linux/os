@@ -326,7 +326,7 @@ disk_step() {
   local -a disk_options=()
 
   find_install_disks
-  if (("${#candidate_disks[@]}" == 0)); then
+  if ((${#candidate_disks[@]} == 0)); then
     render_screen 6 "インストール先" "インストール可能なディスクが見つかりません。"
     show_note "USB接続ディスクとリムーバブルディスクは候補から除外しています。"
     show_error "20 GiB以上の内蔵ディスクを接続してから、もう一度お試しください。"
@@ -377,7 +377,7 @@ disk_step() {
   render_footer "Enter 続ける   Ctrl+C ディスクを選び直す"
 
   if ! gum confirm "このディスクをインストール先にしますか？"; then
-    return 1
+    return 2
   fi
 
   INSTALL_DISK="$disk"
@@ -719,7 +719,7 @@ main() {
 
   if ! wizard; then
     clear_screen
-    ui_text "$BRAND" --bold
+    ui_text "$ACCENT" --bold "$BRAND"
     ui_text "$MUTED" "セットアップを終了しました。ディスクは変更していません。"
     return 0
   fi
