@@ -90,6 +90,7 @@ impl App {
         }
 
         if key.code == KeyCode::Char('q')
+            || key.code == KeyCode::Char('Q')
             || (key.code == KeyCode::Char('c')
                 && key.modifiers.contains(KeyModifiers::CONTROL))
         {
