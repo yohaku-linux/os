@@ -512,6 +512,7 @@ run_logged() {
   local log
   log="$(mktemp)"
 
+  # shellcheck disable=SC2016
   if gum spin --spinner dot --title "$title" -- \
     bash -c 'log=$1; shift; "$@" >"$log" 2>&1' _ "$log" "$@"; then
     rm -f "$log"
