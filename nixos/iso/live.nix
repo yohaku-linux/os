@@ -41,7 +41,7 @@
 
   # KMSCON starts a login shell on tty1. Start the installer from that shell.
   programs.bash.loginShellInit = ''
-    if [[ "$(tty 2>/dev/null || true)" == "/dev/tty1" && -z "''${YOHAKU_INSTALLER_AUTOSTARTED:-}" ]]; then
+    if [[ "''${TTY:-}" == "tty1" && -z "''${YOHAKU_INSTALLER_AUTOSTARTED:-}" ]]; then
       export YOHAKU_INSTALLER_AUTOSTARTED=1
       exec yohaku-install
     fi
