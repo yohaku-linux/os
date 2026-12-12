@@ -1,138 +1,182 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-fail() {
-  printf 'エラー: %s\n' "$*" >&2
-  exit 1
+APP_NAME="Yohaku Linux インストーラー"
+export LANG="${LANG:-ja_JP.UTF-8}"
+export LC_ALL="${LC_ALL:-ja_JP.UTF-8}"
+
+show_message() {
+  dialog --clear --title "$APP_NAME" --msgbox "$1" 10 76
 }
 
-if [[ ${EUID} -ne 0 ]]; then
-  command -v sudo >/dev/null 2>&1 || fail 'sudo が必要です。'
-  exec sudo -- "$0" "$@"
-fi
+show_error() {
+  dialog --clear --title "$APP_NAME - エラー" --msgbox "$1" 10 76 || true
+}
 
-[[ -d /sys/firmware/efi ]] || fail 'Yohaku LinuxのインストールにはUEFI起動が必要です。Live ISOをUEFIモードで起動し直してください。'
-command -v nixos-install >/dev/null 2>&1 || fail 'nixos-install が見つかりません。'
-command -v nixos-generate-config >/dev/null 2>&1 || fail 'nixos-generate-config が見つかりません。'
-command -v nixos-enter >/dev/null 2>&1 || fail 'nixos-enter が見つかりません。'
+ui_menu() {
+  dialog --clear --stdout --title "$APP_NAME" --menu "$1" 18 78 8 "${@:2}"
+}
 
-if mountpoint -q /mnt; then
-  fail '/mnt はすでにマウントされています。先に既存のインストール先をアンマウントしてください。'
-fi
-if find /mnt -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null | grep -q .; then
-  fail '/mnt が空ではありません。内容を確認してから再実行してください。'
-fi
+ui_input() {
+  dialog --clear --stdout --title "$APP_NAME" --inputbox "$1" 10 76 "${2:-}"
+}
 
-mapfile -t candidate_disks < <(
-  lsblk --json --nodeps --paths --output NAME,TYPE,RM,TRAN |
-    jq -r '
-      .blockdevices[]
-      | select(
-          .type == "disk"
-          and (.rm == false or .rm == 0 or .rm == "0")
-          and ((.tran // "") | ascii_downcase) != "usb"
-        )
-      | .name
-    '
-)
+run_logged() {
+  local title="$1"
+  shift
+  local log
+  log="$(mktemp)"
 
-(( ${#candidate_disks[@]} > 0 )) || fail 'インストール可能な内蔵ディスクが見つかりません。lsblk で接続状況を確認してください。'
-
-cat <<'INTRO'
-
-Yohaku Linux インストーラー（実験版）
-
-標準のディスク構成:
-  - UEFI / GPT
-  - EFIパーティション: 1 GiB / FAT32
-  - ルートパーティション: 残りすべて / ext4
-  - ブートローダー: systemd-boot
-  - Swap: なし
-
-リムーバブルディスクとUSB接続ディスクは候補から除外しています。
-選択したディスクのデータはすべて消去されます。
-
-INTRO
-
-if (( ${#candidate_disks[@]} == 1 )); then
-  disk="${candidate_disks[0]}"
-  printf '内蔵ディスクが1台見つかったため、自動選択しました:\n'
-  lsblk --nodeps --output NAME,PATH,SIZE,MODEL "$disk"
-else
-  printf 'インストール先のディスクを選択してください:\n\n'
-  for i in "${!candidate_disks[@]}"; do
-    printf '  %d) ' "$((i + 1))"
-    lsblk --nodeps --noheadings --output PATH,SIZE,MODEL "${candidate_disks[$i]}"
-  done
-
-  printf '\nディスク番号: '
-  read -r disk_selection
-  [[ "$disk_selection" =~ ^[1-9][0-9]*$ ]] || fail '一覧にあるディスク番号を入力してください。'
-  (( disk_selection <= ${#candidate_disks[@]} )) || fail '選択した番号が一覧の範囲外です。'
-  disk="${candidate_disks[$((disk_selection - 1))]}"
-fi
-
-disk_type="$(lsblk --nodeps --noheadings --output TYPE "$disk" | xargs)"
-[[ "$disk_type" == 'disk' ]] || fail '選択したデバイスはディスク全体ではありません。'
-
-disk_size="$(blockdev --getsize64 "$disk")"
-minimum_size=$((20 * 1024 * 1024 * 1024))
-(( disk_size >= minimum_size )) || fail 'インストール先のディスクは20 GiB以上必要です。'
-
-mounted_paths="$(lsblk --noheadings --raw --output MOUNTPOINTS "$disk")"
-if grep '[^[:space:]]' <<< "$mounted_paths" >/dev/null; then
-  fail '選択したディスクにはマウント中のパーティションがあります。アンマウントしてから再実行してください。'
-fi
-
-swap_devices="$(swapon --show --noheadings --raw --output NAME)"
-while IFS= read -r candidate; do
-  if grep -Fxq "$candidate" <<< "$swap_devices"; then
-    fail "選択したディスクには使用中のSwapがあります: $candidate"
+  if "$@" >"$log" 2>&1; then
+    rm -f "$log"
+    return 0
   fi
-done < <(lsblk --noheadings --raw --paths --output NAME "$disk")
 
-printf '\n選択したディスク（このディスク内の全データと全パーティションを消去します）:\n'
-lsblk --output NAME,PATH,SIZE,MODEL,TYPE,MOUNTPOINTS "$disk"
-printf '\n続行するには、次の文字列をそのまま入力してください: ERASE %s\n> ' "$disk"
-read -r confirmation
-[[ "$confirmation" == "ERASE $disk" ]] || fail '確認文字列が一致しません。ディスクは変更していません。'
+  dialog --clear --title "$title - エラー" --textbox "$log" 22 90 || true
+  rm -f "$log"
+  return 1
+}
 
-printf '\nユーザー名を入力してください（小文字英字・数字・_・-）: '
-read -r username
-[[ "$username" =~ ^[a-z_][a-z0-9_-]*$ ]] || fail 'ユーザー名が正しくありません。'
+network_available() {
+  curl --fail --silent --show-error --head --max-time 8 \
+    https://github.com/NixOS/nixpkgs >/dev/null 2>&1
+}
 
-printf 'ホスト名を入力してください [yohaku]: '
-read -r host_name
-host_name="${host_name:-yohaku}"
-[[ "$host_name" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail 'ホスト名は小文字英数字とハイフンで指定してください（先頭・末尾は英数字）。'
+network_menu() {
+  local action
+  while true; do
+    action="$(ui_menu "ネットワークを設定・確認します。\n\nWi-Fiの接続には「ネットワーク設定を開く」を選択してください。" \
+      setup "Wi-Fi・ネットワーク設定を開く" \
+      status "接続状態を確認する" \
+      back "メインメニューに戻る")" || return 0
 
-printf '\n%s にYohaku Linuxの標準パーティションを作成します。\n' "$disk"
-parted --script "$disk" mklabel gpt
-parted --script "$disk" mkpart primary fat32 1MiB 1025MiB
-parted --script "$disk" set 1 esp on
-parted --script "$disk" name 1 YOHaku-EFI
-parted --script "$disk" mkpart primary ext4 1025MiB 100%
-parted --script "$disk" name 2 YOHaku-root
-partprobe "$disk"
-udevadm settle
+    case "$action" in
+      setup)
+        dialog --clear
+        nmtui
+        ;;
+      status)
+        local status
+        status="$(nmcli device status 2>&1 || true)"
+        status+=$'\n\nインターネット接続確認: '
+        if network_available; then
+          status+="接続できています"
+        else
+          status+="接続できません"
+        fi
+        dialog --clear --title "ネットワーク状態" --msgbox "$status" 20 88
+        ;;
+      back)
+        return 0
+        ;;
+    esac
+  done
+}
 
-esp_part="$(lsblk --noheadings --raw --paths --output NAME,PARTN "$disk" | awk '$2 == 1 { print $1; exit }')"
-root_part="$(lsblk --noheadings --raw --paths --output NAME,PARTN "$disk" | awk '$2 == 2 { print $1; exit }')"
-[[ -b "$esp_part" ]] || fail 'EFIパーティションを確認できません。'
-[[ -b "$root_part" ]] || fail 'ルートパーティションを確認できません。'
+ensure_network() {
+  while ! network_available; do
+    if dialog --clear --title "ネットワーク接続が必要です" \
+      --yesno "Yohaku Linuxのインストールにはインターネット接続が必要です。\n\nネットワーク設定を開きますか？" 12 76; then
+      dialog --clear
+      nmtui
+    else
+      show_error "ネットワークに接続できないため、インストールを開始できません。\n\nメインメニューからネットワーク設定を開いてください。"
+      return 1
+    fi
+  done
+}
 
-mkfs.fat -F 32 -n YOHakuEFI "$esp_part"
-mkfs.ext4 -F -L yohaku "$root_part"
+find_install_disks() {
+  mapfile -t candidate_disks < <(
+    lsblk --json --nodeps --paths --output NAME,TYPE,RM,TRAN |
+      jq -r '
+        .blockdevices[]
+        | select(
+            .type == "disk"
+            and (.rm == false or .rm == 0 or .rm == "0")
+            and ((.tran // "") | ascii_downcase) != "usb"
+          )
+        | .name
+      '
+  )
+}
 
-mkdir -p /mnt
-mount "$root_part" /mnt
-mkdir -p /mnt/boot
-mount "$esp_part" /mnt/boot
+check_selected_disk() {
+  local disk="$1"
+  local disk_size
+  local mounted_paths
+  local swap_devices
+  local candidate
 
-nixos-generate-config --root /mnt
+  [[ "$(lsblk --nodeps --noheadings --output TYPE "$disk" | xargs)" == "disk" ]] || {
+    show_error "選択したデバイスはディスク全体ではありません。"
+    return 1
+  }
 
-mkdir -p /mnt/etc/nixos/local
-cat > /mnt/etc/nixos/flake.nix <<NIX
+  disk_size="$(blockdev --getsize64 "$disk")"
+  (( disk_size >= 20 * 1024 * 1024 * 1024 )) || {
+    show_error "インストール先のディスクは20 GiB以上必要です。"
+    return 1
+  }
+
+  mounted_paths="$(lsblk --noheadings --raw --output MOUNTPOINTS "$disk")"
+  if grep '[^[:space:]]' <<<"$mounted_paths" >/dev/null; then
+    show_error "選択したディスクにはマウント中のパーティションがあります。\n\nアンマウントしてから再実行してください。"
+    return 1
+  fi
+
+  swap_devices="$(swapon --show --noheadings --raw --output NAME)"
+  while IFS= read -r candidate; do
+    [[ -n "$candidate" ]] || continue
+    if grep -Fxq "$candidate" <<<"$swap_devices"; then
+      show_error "選択したディスクには使用中のSwapがあります:\n$candidate"
+      return 1
+    fi
+  done < <(lsblk --noheadings --raw --paths --output NAME "$disk")
+}
+
+partition_and_format() {
+  local disk="$1"
+  local esp_part
+  local root_part
+
+  parted --script "$disk" mklabel gpt
+  parted --script "$disk" mkpart primary fat32 1MiB 1025MiB
+  parted --script "$disk" set 1 esp on
+  parted --script "$disk" name 1 YOHaku-EFI
+  parted --script "$disk" mkpart primary ext4 1025MiB 100%
+  parted --script "$disk" name 2 YOHaku-root
+  partprobe "$disk"
+  udevadm settle
+
+  esp_part="$(lsblk --noheadings --raw --paths --output NAME,PARTN "$disk" | awk '$2 == 1 { print $1; exit }')"
+  root_part="$(lsblk --noheadings --raw --paths --output NAME,PARTN "$disk" | awk '$2 == 2 { print $1; exit }')"
+  [[ -b "$esp_part" ]] || {
+    printf 'EFIパーティションを確認できません。\n' >&2
+    return 1
+  }
+  [[ -b "$root_part" ]] || {
+    printf 'ルートパーティションを確認できません。\n' >&2
+    return 1
+  }
+
+  mkfs.fat -F 32 -n YOHakuEFI "$esp_part"
+  mkfs.ext4 -F -L yohaku "$root_part"
+
+  mkdir -p /mnt
+  mount "$root_part" /mnt
+  mkdir -p /mnt/boot
+  mount "$esp_part" /mnt/boot
+}
+
+write_nixos_configuration() {
+  local username="$1"
+  local host_name="$2"
+
+  nixos-generate-config --root /mnt
+
+  mkdir -p /mnt/etc/nixos/local
+  cat >/mnt/etc/nixos/flake.nix <<'NIX'
 {
   description = "Yohaku Linux installation";
 
@@ -161,7 +205,7 @@ cat > /mnt/etc/nixos/flake.nix <<NIX
 }
 NIX
 
-cat > /mnt/etc/nixos/configuration.nix <<'NIX'
+  cat >/mnt/etc/nixos/configuration.nix <<'NIX'
 { ... }:
 {
   imports = [
@@ -171,7 +215,7 @@ cat > /mnt/etc/nixos/configuration.nix <<'NIX'
 }
 NIX
 
-cat > /mnt/etc/nixos/local/system.nix <<NIX
+  cat >/mnt/etc/nixos/local/system.nix <<NIX
 { ... }:
 {
   networking.hostName = "${host_name}";
@@ -188,20 +232,217 @@ cat > /mnt/etc/nixos/local/system.nix <<NIX
   system.stateVersion = "26.05";
 }
 NIX
+}
 
-printf '\nYohaku Linuxと依存パッケージを取得してインストールします。ネットワーク接続が必要です。\n'
-nixos-install --root /mnt --flake "/mnt/etc/nixos#yohaku" --no-root-passwd
+set_user_password() {
+  local username="$1"
+  local password
+  local confirmation
 
-printf '\nユーザー %s のログインパスワードを設定します。\n' "$username"
-nixos-enter --root /mnt -c "passwd $username"
+  while true; do
+    password="$(dialog --clear --stdout --insecure --title "ログインパスワードの設定" \
+      --passwordbox "ユーザー「$username」のログインパスワードを入力してください。" 10 76)" || return 1
 
-printf '\nインストールが完了しました。\n'
-printf 'ユーザー名: %s\nホスト名: %s\n' "$username" "$host_name"
-printf '再起動する前にインストールUSBを取り外してください。\n'
-read -r -p 'アンマウントして再起動しますか？ [y/N] ' reboot_answer
-if [[ "$reboot_answer" =~ ^[Yy]$ ]]; then
-  umount -R /mnt
-  reboot
-else
-  printf 'インストール先は /mnt にマウントされたままです。必要に応じて umount -R /mnt を実行してください。\n'
-fi
+    confirmation="$(dialog --clear --stdout --insecure --title "パスワードの確認" \
+      --passwordbox "確認のため、同じパスワードをもう一度入力してください。" 10 76)" || {
+        unset password
+        return 1
+      }
+
+    if [[ -z "$password" ]]; then
+      show_error "パスワードを空にはできません。"
+    elif [[ "$password" == *:* ]]; then
+      show_error "パスワードにコロン（:）は使用できません。"
+    elif [[ "$password" != "$confirmation" ]]; then
+      show_error "パスワードが一致しません。もう一度入力してください。"
+    else
+      break
+    fi
+    unset password confirmation
+  done
+
+  if printf '%s:%s\n' "$username" "$password" | nixos-enter --root /mnt -c chpasswd; then
+    unset password confirmation
+    return 0
+  fi
+
+  unset password confirmation
+  show_error "パスワードを設定できませんでした。\n\nLive環境から再度設定してください。"
+  return 1
+}
+
+install_flow() {
+  local -a candidate_disks
+  local -a disk_options
+  local disk
+  local disk_details
+  local confirmation
+  local username
+  local host_name
+  local summary
+
+  if [[ ! -d /sys/firmware/efi ]]; then
+    show_error "Yohaku LinuxのインストールにはUEFI起動が必要です。\n\nLive ISOをUEFIモードで起動し直してください。"
+    return 1
+  fi
+
+  for command_name in nixos-install nixos-generate-config nixos-enter; do
+    if ! command -v "$command_name" >/dev/null 2>&1; then
+      show_error "$command_name が見つかりません。Live ISOを確認してください。"
+      return 1
+    fi
+  done
+
+  if mountpoint -q /mnt; then
+    show_error "/mnt はすでにマウントされています。\n\n既存のインストール先を確認してください。"
+    return 1
+  fi
+
+  if find /mnt -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null | grep -q .; then
+    show_error "/mnt が空ではありません。\n\n内容を確認してから再実行してください。"
+    return 1
+  fi
+
+  if ! ensure_network; then
+    return 1
+  fi
+
+  find_install_disks
+  if (( ${#candidate_disks[@]} == 0 )); then
+    show_error "インストール可能な内蔵ディスクが見つかりません。\n\nUSB接続ディスクは候補から除外しています。"
+    return 1
+  fi
+
+  disk_options=()
+  for disk in "${candidate_disks[@]}"; do
+    disk_details="$(lsblk --nodeps --noheadings --output SIZE,MODEL "$disk" | xargs)"
+    disk_options+=("$disk" "$disk_details")
+  done
+
+  disk="$(ui_menu "インストール先のディスクを選択してください。\n\n選択したディスクの全データと全パーティションを消去します。" "${disk_options[@]}")" || return 0
+
+  if ! check_selected_disk "$disk"; then
+    return 1
+  fi
+
+  disk_details="$(lsblk --output NAME,PATH,SIZE,MODEL,TYPE,MOUNTPOINTS "$disk")"
+  if ! dialog --clear --title "インストール先の確認" \
+    --yesno "次のディスクをインストール先にします。\n\n$disk_details\n\nこのディスク全体を初期化します。続行しますか？" 18 90; then
+    return 0
+  fi
+
+  confirmation="$(ui_input "誤操作を防ぐため、次の文字列をそのまま入力してください。\n\nERASE $disk" "ERASE $disk")" || return 0
+  if [[ "$confirmation" != "ERASE $disk" ]]; then
+    show_error "確認文字列が一致しません。\n\nディスクは変更していません。"
+    return 1
+  fi
+
+  username="$(ui_input "作成するユーザー名を入力してください。\n\n小文字英字・数字・アンダースコア・ハイフンが使用できます。" "")" || return 0
+  if [[ ! "$username" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+    show_error "ユーザー名が正しくありません。"
+    return 1
+  fi
+
+  host_name="$(ui_input "このPCのホスト名を入力してください。" "yohaku")" || return 0
+  if [[ ! "$host_name" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
+    show_error "ホスト名は小文字英数字とハイフンで指定してください。\n\n先頭と末尾は英数字にしてください。"
+    return 1
+  fi
+
+  summary="インストール内容を確認してください。\n\nインストール先: $disk\nユーザー名: $username\nホスト名: $host_name\n\nディスク構成:\n  EFI: 1 GiB / FAT32\n  ルート: 残りすべて / ext4\n  ブートローダー: systemd-boot\n  Swap: なし\n\nインストールを開始すると、選択したディスクの内容はすべて消去されます。"
+  if ! dialog --clear --title "最終確認" --yesno "$summary" 22 88; then
+    return 0
+  fi
+
+  dialog --clear --title "ディスクの準備" --infobox "パーティションを作成してフォーマットしています。\n\nディスクの操作が完了するまで電源を切らないでください。" 8 76
+  if ! run_logged "ディスクの準備" partition_and_format "$disk"; then
+    return 1
+  fi
+
+  dialog --clear --title "システム設定" --infobox "NixOSのハードウェア設定とYohaku Linuxの設定を作成しています。" 6 76
+  if ! run_logged "システム設定" write_nixos_configuration "$username" "$host_name"; then
+    return 1
+  fi
+
+  if ! network_available; then
+    show_error "ネットワーク接続が失われました。\n\nパーティションと設定ファイルは作成済みです。ネットワークを復旧してから再実行してください。"
+    return 1
+  fi
+
+  if ! (nixos-install --root /mnt --flake "/mnt/etc/nixos#yohaku" --no-root-passwd 2>&1 |
+    dialog --clear --title "Yohaku Linuxをインストール中" --programbox 24 92); then
+    show_error "NixOSのインストールに失敗しました。\n\n画面に表示されたログを確認してください。インストール先は /mnt にマウントされたままです。"
+    return 1
+  fi
+
+  if ! set_user_password "$username"; then
+    return 1
+  fi
+
+  dialog --clear --title "インストール完了" \
+    --msgbox "Yohaku Linuxのインストールが完了しました。\n\nユーザー名: $username\nホスト名: $host_name\n\n再起動する前に、Live USBを取り外してください。" 12 76
+
+  if dialog --clear --title "再起動" \
+    --yesno "インストール先をアンマウントして、PCを再起動しますか？" 9 68; then
+    if ! run_logged "アンマウント" umount -R /mnt; then
+      show_error "アンマウントに失敗しました。再起動は行いません。"
+      return 1
+    fi
+    systemctl reboot
+  else
+    show_message "インストール先は /mnt にマウントされたままです。\n\n再起動する前に、次のコマンドでアンマウントしてください。\n\numount -R /mnt"
+  fi
+}
+
+main() {
+  local action
+
+  if [[ ${EUID} -ne 0 ]]; then
+    command -v sudo >/dev/null 2>&1 || {
+      printf 'エラー: root権限が必要です。sudo が見つかりません。\n' >&2
+      return 1
+    }
+    exec sudo -- "$0" "$@"
+  fi
+
+  for command_name in dialog lsblk jq curl nmtui; do
+    if ! command -v "$command_name" >/dev/null 2>&1; then
+      printf 'エラー: 必要なコマンドが見つかりません: %s\n' "$command_name" >&2
+      return 1
+    fi
+  done
+
+  while true; do
+    action="$(ui_menu "USBから起動しました。\n\nキーボードの上下キーで項目を選び、Enterキーで決定してください。" \
+      install "Yohaku Linuxをインストールする" \
+      network "ネットワークを設定する" \
+      shell "シェルを開く（上級者向け）" \
+      reboot "PCを再起動する" \
+      poweroff "PCの電源を切る")" || return 0
+
+    case "$action" in
+      install)
+        install_flow || true
+        ;;
+      network)
+        network_menu
+        ;;
+      shell)
+        clear
+        bash --noprofile --norc
+        ;;
+      reboot)
+        if dialog --clear --title "再起動" --yesno "PCを再起動しますか？" 8 60; then
+          systemctl reboot
+        fi
+        ;;
+      poweroff)
+        if dialog --clear --title "電源オフ" --yesno "PCの電源を切りますか？" 8 60; then
+          systemctl poweroff
+        fi
+        ;;
+    esac
+  done
+}
+
+main "$@"
