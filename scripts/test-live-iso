@@ -20,10 +20,22 @@ grep -Fq 'gum' nixos/iso/installer.nix || {
   printf '失敗: Live ISOにGumが含まれていません。\n' >&2
   exit 1
 }
-if grep -Fq 'dialog' scripts/yohaku-install; then
-  printf '失敗: インストーラーに旧dialog UIが残っています。\n' >&2
+if grep -Fq 'dialog' scripts/yohaku-install || grep -Fq 'dialog' nixos/iso/installer.nix; then
+  printf '失敗: 旧dialog UIまたは依存関係が残っています。\n' >&2
   exit 1
 fi
+grep -Fq 'gum choose' scripts/yohaku-install || {
+  printf '失敗: Gumの選択UIが見つかりません。\n' >&2
+  exit 1
+}
+grep -Fq 'gum input' scripts/yohaku-install || {
+  printf '失敗: Gumの入力UIが見つかりません。\n' >&2
+  exit 1
+}
+grep -Fq 'gum spin' scripts/yohaku-install || {
+  printf '失敗: Gumの処理中表示が見つかりません。\n' >&2
+  exit 1
+}
 grep -Fq 'ERASE $INSTALL_DISK' scripts/yohaku-install || {
   printf '失敗: ディスク消去の確認が見つかりません。\n' >&2
   exit 1
