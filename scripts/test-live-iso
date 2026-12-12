@@ -87,6 +87,7 @@ nix shell nixpkgs#qemu --command qemu-system-x86_64 \
   -device usb-tablet,bus=xhci.0 \
   -device virtio-vga \
   -display gtk \
+  -vga none \
   -nic user,model=virtio-net-pci \
   -drive "file=$disk,if=virtio,format=qcow2" \
   -cdrom "$iso" \
