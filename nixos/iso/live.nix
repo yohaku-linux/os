@@ -31,7 +31,7 @@
 
   services.getty = {
     autologinUser = lib.mkForce "root";
-    autologinOnce = true;
+    autologinOnce = false;
   };
 
   # KMSCON starts a login shell on tty1. Start the installer from that shell.
