@@ -31,13 +31,15 @@
 
   services.getty = {
     autologinUser = lib.mkForce "root";
-    autologinOnce = true;
+    autologinOnce = false;
   };
 
 
-  # KMSCON starts a login shell on tty1. Start the installer from that shell.
+  # KMSCON presents VT1 through a PTY (for example pts/0), so do not
+  # compare tty(1) with /dev/tty1. The Live ISO autologs in root only.
+  # Launch the installer for that root login, replacing the shell.
   programs.bash.loginShellInit = ''
-    if [[ "$(tty 2>/dev/null || true)" == "/dev/tty1" && -z "''${YOHAKU_INSTALLER_AUTOSTARTED:-}" ]]; then
+    if [[ "$EUID" -eq 0 && -z "''${YOHAKU_INSTALLER_AUTOSTARTED:-}" ]]; then
       export YOHAKU_INSTALLER_AUTOSTARTED=1
       exec yohaku-install
     fi
