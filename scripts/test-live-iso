@@ -50,8 +50,8 @@ grep -q "coreutils" <<<"$kmscon_path" || {
   printf '失敗: KMSCON用のfontconfigが有効になっていません。\n' >&2
   exit 1
 }
-grep -Fq 'TTY:-' <<<"$login_script" || {
-  printf '失敗: KMSCONのTTY環境変数を使った起動条件がありません。\n' >&2
+grep -Fq 'tty 2>/dev/null' <<<"$login_script" || {
+  printf '失敗: KMSCON上の端末を確認する起動条件がありません。\n' >&2
   exit 1
 }
 grep -Fq 'exec yohaku-install' <<<"$login_script" || {
