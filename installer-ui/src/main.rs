@@ -317,24 +317,22 @@ fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
     );
 
     let keycap = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Min(0), Constraint::Length(12), Constraint::Min(0)])
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+        ])
         .split(sections[5]);
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            "Enter",
+            "  Enter  ",
             Style::default()
                 .fg(Palette::SAPPHIRE)
+                .bg(Palette::SOFT_BLUE)
                 .add_modifier(Modifier::BOLD),
         )))
-        .alignment(Alignment::Center)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Plain)
-                .border_style(Style::default().fg(Palette::BLUE))
-                .style(Style::default().bg(Palette::SOFT_BLUE)),
-        ),
+        .alignment(Alignment::Center),
         keycap[1],
     );
 }
@@ -486,7 +484,7 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
     };
     frame.render_widget(
         Paragraph::new(message)
-            .style(Style::default().fg(Palette::MUTED))
+            .style(Style::default().fg(Color::Rgb(130, 151, 174)))
             .alignment(Alignment::Center),
         area,
     );
