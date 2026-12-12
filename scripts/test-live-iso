@@ -41,8 +41,8 @@ grep -Fq -- '"--bytes"' installer-ui/src/main.rs || {
   printf '失敗: ディスク容量をバイト単位で読み取っていません。\n' >&2
   exit 1
 }
-grep -Fq 'READ ONLY' installer-ui/src/main.rs || {
-  printf '失敗: プレビューが読み取り専用であることを示していません。\n' >&2
+if grep -Eq 'READ ONLY|DESIGN PREVIEW|draw_progress' installer-ui/src/main.rs; then
+  printf '失敗: 不要な状態ラベルまたは左側のステップ一覧が残っています。\n' >&2
   exit 1
 }
 grep -Fq 'ERASE $INSTALL_DISK' scripts/yohaku-install || {
@@ -55,8 +55,10 @@ autologin_once="$(nix eval --json .#nixosConfigurations.yohaku-live.config.servi
 ly_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.displayManager.ly.enable)"
 kmscon_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.kmscon.enable)"
 kmscon_font="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.kmscon.config.font-name)"
+kmscon_font_size="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.kmscon.config.font-size)"
 kmscon_palette="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.kmscon.config.palette)"
 fontconfig_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.fonts.fontconfig.enable)"
+font_packages="$(nix eval --json .#nixosConfigurations.yohaku-live.config.fonts.packages)"
 login_script="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.programs.bash.loginShellInit)"
 
 [[ "$autologin_user" == "root" ]] || { printf '失敗: 自動ログインユーザーがrootではありません。\n' >&2; exit 1; }
@@ -64,6 +66,8 @@ login_script="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.programs
 [[ "$ly_enabled" == "false" ]] || { printf '失敗: Live ISOでLyが無効になっていません。\n' >&2; exit 1; }
 [[ "$kmscon_enabled" == "true" ]] || { printf '失敗: KMSCONが有効になっていません。\n' >&2; exit 1; }
 [[ "$kmscon_font" == "Noto Sans Mono CJK JP" ]] || { printf '失敗: 日本語フォントが設定されていません。\n' >&2; exit 1; }
+[[ "$kmscon_font_size" == "20" ]] || { printf '失敗: KMSCONのフォントサイズが20pxではありません。\n' >&2; exit 1; }
+grep -Fq 'noto-fonts-cjk-sans' <<<"$font_packages" || { printf '失敗: Noto CJKフォントがLive ISOに含まれていません。\n' >&2; exit 1; }
 [[ "$kmscon_palette" == "base16-light" ]] || { printf '失敗: KMSCONライトパレットが設定されていません。\n' >&2; exit 1; }
 [[ "$fontconfig_enabled" == "true" ]] || { printf '失敗: KMSCON用fontconfigが有効になっていません。\n' >&2; exit 1; }
 grep -Fq 'yohaku-installer-preview' <<<"$login_script" || { printf '失敗: ログイン時にプレビューを起動する設定がありません。\n' >&2; exit 1; }
