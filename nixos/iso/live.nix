@@ -1,22 +1,30 @@
-{ modulesPath, ... }:
+{ lib, modulesPath, ... }:
 
 {
   imports = [
     "${modulesPath}/installer/cd-dvd/installation-cd-base.nix"
   ];
 
-  # This is only a development Live image. Keep the upstream NixOS
-  # installer identity and hardware handling until the base configuration
-  # has been tested and the distribution branding is designed.
+  # The Live ISO boots directly to the keyboard-driven installer.
+  # Ly and the graphical session remain part of installed Yohaku systems,
+  # but are not started before the installer on the Live ISO.
+  services.displayManager.ly.enable = lib.mkForce false;
+  services.displayManager.autoLogin.enable = lib.mkForce false;
 
-  # The NixOS default uses a high Zstandard compression level. Use a
-  # faster level for development builds so SquashFS creation is less CPU
-  # intensive. The resulting ISO may be larger.
-  isoImage.squashfsCompression = "zstd -Xcompression-level 3";
-
-  services.displayManager.defaultSession = "niri";
-  services.displayManager.autoLogin = {
-    enable = true;
-    user = "nixos";
+  services.getty = {
+    autologinUser = "root";
+    autologinOnce = true;
   };
+
+  # The Live ISO's first root login is performed automatically on tty1.
+  # Start the installer from that login shell instead of showing a prompt.
+  programs.bash.loginShellInit = ''
+    if [[ "''${TTY:-}" == "tty1" && -z "''${YOHAKU_INSTALLER_AUTOSTARTED:-}" ]]; then
+      export YOHAKU_INSTALLER_AUTOSTARTED=1
+      exec yohaku-install
+    fi
+  '';
+
+  # Development Live image: lower compression keeps ISO builds quicker.
+  isoImage.squashfsCompression = "zstd -Xcompression-level 3";
 }
