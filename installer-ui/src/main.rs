@@ -45,7 +45,7 @@ impl Screen {
     fn stage_label(self) -> Option<&'static str> {
         match self {
             Self::Welcome => None,
-            Self::Settings => Some("基本設定"),
+            Self::Settings => Some("タイムゾーン"),
             Self::Disk => Some("ディスク選択"),
         }
     }
@@ -67,7 +67,6 @@ impl Disk {
 struct App {
     screen: Screen,
     timezones: Vec<String>,
-    timezone_query: String,
     timezone_index: usize,
     disk_index: usize,
     disks: Vec<Disk>,
@@ -79,23 +78,11 @@ impl App {
         Self {
             screen: Screen::Welcome,
             timezones: load_timezones(),
-            timezone_query: String::new(),
             timezone_index: 0,
             disk_index: 0,
             disks: load_disks(),
             selected_disk: None,
         }
-    }
-
-    fn visible_timezone_indices(&self) -> Vec<usize> {
-        let query = self.timezone_query.to_lowercase();
-        self.timezones
-            .iter()
-            .enumerate()
-            .filter_map(|(index, timezone)| {
-                timezone.to_lowercase().contains(query.as_str()).then_some(index)
-            })
-            .collect()
     }
 
     fn handle_key(&mut self, key: KeyEvent) -> bool {
@@ -122,40 +109,20 @@ impl App {
                 _ => {}
             },
             Screen::Settings => match key.code {
-                KeyCode::Esc => {
-                    if self.timezone_query.is_empty() {
-                        self.screen = Screen::Welcome;
-                    } else {
-                        self.timezone_query.clear();
-                        self.timezone_index = 0;
-                    }
-                }
-                KeyCode::Backspace => {
-                    if self.timezone_query.pop().is_none() {
-                        self.screen = Screen::Welcome;
-                    }
-                    self.timezone_index = 0;
-                }
+                KeyCode::Esc | KeyCode::Backspace => self.screen = Screen::Welcome,
                 KeyCode::Up => {
                     self.timezone_index = self.timezone_index.saturating_sub(1);
                 }
                 KeyCode::Down => {
-                    let count = self.visible_timezone_indices().len();
-                    if count > 0 {
-                        self.timezone_index = (self.timezone_index + 1).min(count - 1);
+                    if !self.timezones.is_empty() {
+                        self.timezone_index =
+                            (self.timezone_index + 1).min(self.timezones.len() - 1);
                     }
                 }
                 KeyCode::Enter => {
-                    if !self.visible_timezone_indices().is_empty() {
+                    if !self.timezones.is_empty() {
                         self.screen = Screen::Disk;
                     }
-                }
-                KeyCode::Char(character)
-                    if !key.modifiers.contains(KeyModifiers::CONTROL)
-                        && !key.modifiers.contains(KeyModifiers::ALT) =>
-                {
-                    self.timezone_query.push(character);
-                    self.timezone_index = 0;
                 }
                 _ => {}
             },
@@ -195,13 +162,31 @@ fn parse_timezones(output: &str) -> Vec<String> {
         .collect()
 }
 
+fn prioritize_timezones(timezones: Vec<String>) -> Vec<String> {
+    const PRIORITY: [&str; 3] = ["Asia/Tokyo", "Asia/Seoul", "Europe/London"];
+
+    let mut ordered = Vec::with_capacity(timezones.len());
+    for preferred in PRIORITY {
+        if let Some(index) = timezones.iter().position(|timezone| timezone == preferred) {
+            ordered.push(timezones[index].clone());
+        }
+    }
+
+    ordered.extend(
+        timezones
+            .into_iter()
+            .filter(|timezone| !PRIORITY.contains(&timezone.as_str())),
+    );
+    ordered
+}
+
 fn load_timezones() -> Vec<String> {
     let output = match Command::new("timedatectl").arg("list-timezones").output() {
         Ok(output) if output.status.success() => output,
         _ => return Vec::new(),
     };
 
-    parse_timezones(&String::from_utf8_lossy(&output.stdout))
+    prioritize_timezones(parse_timezones(&String::from_utf8_lossy(&output.stdout)))
 }
 
 struct TerminalGuard;
@@ -361,59 +346,29 @@ fn draw_page_heading(frame: &mut Frame<'_>, area: Rect, title: &str, description
 }
 
 fn draw_settings(frame: &mut Frame<'_>, area: Rect, app: &App) {
-    let content = draw_page_heading(
-        frame,
-        area,
-        "タイムゾーン",
-        "使用する地域のタイムゾーンを選択してください。",
-    );
-
-    let sections = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(2), Constraint::Min(4)])
-        .split(content);
-
-    let search_value = if app.timezone_query.is_empty() {
-        "地域名・都市名で検索".to_owned()
-    } else {
-        app.timezone_query.clone()
-    };
-    let search_style = if app.timezone_query.is_empty() {
-        Style::default().fg(Palette::MUTED)
-    } else {
-        Style::default().fg(Palette::INK)
-    };
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled("検索  ", Style::default().fg(Palette::MUTED).add_modifier(Modifier::BOLD)),
-            Span::styled(search_value, search_style),
-        ])),
-        sections[0],
-    );
-
-    let visible = app.visible_timezone_indices();
-    if visible.is_empty() {
-        let message = if app.timezones.is_empty() {
-            "タイムゾーン一覧を読み込めませんでした。"
-        } else {
-            "一致するタイムゾーンがありません。"
-        };
+    if app.timezones.is_empty() {
         frame.render_widget(
-            Paragraph::new(message)
+            Paragraph::new("タイムゾーン一覧を読み込めませんでした。")
                 .style(Style::default().fg(Palette::MUTED))
                 .alignment(Alignment::Center),
-            sections[1],
+            area,
         );
         return;
     }
 
-    let items = visible
+    let columns = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Min(0), Constraint::Length(48), Constraint::Min(0)])
+        .split(area);
+
+    let items = app
+        .timezones
         .iter()
-        .map(|&index| ListItem::new(app.timezones[index].clone()))
+        .map(|timezone| ListItem::new(timezone.clone()))
         .collect::<Vec<_>>();
 
     let mut state = ListState::default();
-    state.select(Some(app.timezone_index.min(items.len() - 1)));
+    state.select(Some(app.timezone_index.min(app.timezones.len() - 1)));
     frame.render_stateful_widget(
         List::new(items)
             .highlight_style(
@@ -423,7 +378,7 @@ fn draw_settings(frame: &mut Frame<'_>, area: Rect, app: &App) {
                     .add_modifier(Modifier::BOLD),
             )
             .highlight_symbol("  > "),
-        sections[1],
+        columns[1],
         &mut state,
     );
 }
@@ -616,7 +571,7 @@ fn format_size(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_size, parse_lsblk_pairs, parse_timezones};
+    use super::{format_size, parse_lsblk_pairs, parse_timezones, prioritize_timezones};
 
     #[test]
     fn parses_quoted_values_with_spaces() {
@@ -646,6 +601,23 @@ mod tests {
                 "UTC".to_owned(),
             ]
         );
+    }
+
+    #[test]
+    fn prioritizes_common_timezones_without_dropping_others() {
+        let ordered = prioritize_timezones(vec![
+            "Europe/London".to_owned(),
+            "America/New_York".to_owned(),
+            "Asia/Seoul".to_owned(),
+            "Asia/Tokyo".to_owned(),
+            "Europe/Paris".to_owned(),
+        ]);
+        assert_eq!(
+            &ordered[..3],
+            ["Asia/Tokyo", "Asia/Seoul", "Europe/London"]
+        );
+        assert!(ordered.contains(&"America/New_York".to_owned()));
+        assert!(ordered.contains(&"Europe/Paris".to_owned()));
     }
 
     #[test]
