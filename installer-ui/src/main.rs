@@ -163,19 +163,17 @@ fn parse_timezones(output: &str) -> Vec<String> {
 }
 
 fn prioritize_timezones(timezones: Vec<String>) -> Vec<String> {
-    const PRIORITY: [&str; 3] = ["Asia/Tokyo", "Asia/Seoul", "Europe/London"];
+    const FIRST: &str = "Asia/Tokyo";
 
     let mut ordered = Vec::with_capacity(timezones.len());
-    for preferred in PRIORITY {
-        if let Some(index) = timezones.iter().position(|timezone| timezone == preferred) {
-            ordered.push(timezones[index].clone());
-        }
+    if let Some(index) = timezones.iter().position(|timezone| timezone == FIRST) {
+        ordered.push(timezones[index].clone());
     }
 
     ordered.extend(
         timezones
             .into_iter()
-            .filter(|timezone| !PRIORITY.contains(&timezone.as_str())),
+            .filter(|timezone| timezone != FIRST),
     );
     ordered
 }
@@ -604,20 +602,24 @@ mod tests {
     }
 
     #[test]
-    fn prioritizes_common_timezones_without_dropping_others() {
+    fn moves_tokyo_to_the_top_and_preserves_other_timezone_order() {
         let ordered = prioritize_timezones(vec![
             "Europe/London".to_owned(),
             "America/New_York".to_owned(),
-            "Asia/Seoul".to_owned(),
             "Asia/Tokyo".to_owned(),
+            "Asia/Seoul".to_owned(),
             "Europe/Paris".to_owned(),
         ]);
         assert_eq!(
-            &ordered[..3],
-            ["Asia/Tokyo", "Asia/Seoul", "Europe/London"]
+            ordered,
+            vec![
+                "Asia/Tokyo",
+                "Europe/London",
+                "America/New_York",
+                "Asia/Seoul",
+                "Europe/Paris",
+            ]
         );
-        assert!(ordered.contains(&"America/New_York".to_owned()));
-        assert!(ordered.contains(&"Europe/Paris".to_owned()));
     }
 
     #[test]
