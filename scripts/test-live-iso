@@ -29,10 +29,18 @@ grep -Fq 'timedatectl' installer-ui/src/main.rs || {
   printf '失敗: システムのタイムゾーン一覧を取得していません。\n' >&2
   exit 1
 }
-grep -Fq 'visible_timezone_indices' installer-ui/src/main.rs || {
-  printf '失敗: タイムゾーン検索処理がありません。\n' >&2
+grep -Fq 'prioritize_timezones' installer-ui/src/main.rs || {
+  printf '失敗: Asia/Tokyoを先頭にする並び替え処理がありません。\n' >&2
   exit 1
 }
+grep -Fq '"Asia/Tokyo"' installer-ui/src/main.rs || {
+  printf '失敗: Asia/Tokyoが優先タイムゾーンに設定されていません。\n' >&2
+  exit 1
+}
+if grep -Eq 'timezone_query|visible_timezone_indices' installer-ui/src/main.rs; then
+  printf '失敗: タイムゾーン画面に検索機能が残っています。\n' >&2
+  exit 1
+fi
 grep -Fq 'pkgs.systemd' nixos/iso/installer.nix || {
   printf '失敗: タイムゾーン一覧を提供するsystemdがLive ISOに含まれていません。\n' >&2
   exit 1
