@@ -49,6 +49,10 @@ if grep -Eq 'fn draw_gloss_bar|fn draw_footer|const TIMEZONES' installer-ui/src/
   printf '失敗: 削除済みの装飾帯・操作案内、または固定タイムゾーン一覧が残っています。\n' >&2
   exit 1
 fi
+if grep -Fq 'Paragraph::new("YOHAKU LINUX")' installer-ui/src/main.rs; then
+  printf '失敗: ようこそ画面に重複した中央ロゴが残っています。\n' >&2
+  exit 1
+fi
 grep -Fq 'yohaku-installer-preview' nixos/iso/installer.nix || {
   printf '失敗: Live ISOにRatatuiプレビューが含まれていません。\n' >&2
   exit 1
