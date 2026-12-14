@@ -25,6 +25,7 @@ impl Palette {
     const MUTED: Color = Color::Rgb(91, 119, 148);
     const SAPPHIRE: Color = Color::Rgb(35, 105, 207);
     const PANEL_BORDER: Color = Color::Rgb(190, 214, 240);
+    const PANEL_BACKGROUND: Color = Color::Rgb(255, 255, 255);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -365,13 +366,13 @@ fn draw_settings(frame: &mut Frame<'_>, area: Rect, app: &App) {
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(Palette::PANEL_BORDER))
-        .style(Style::default().bg(Palette::BACKGROUND))
+        .style(Style::default().bg(Palette::PANEL_BACKGROUND))
         .padding(Padding::horizontal(1));
 
     frame.render_stateful_widget(
         List::new(items)
             .block(panel)
-            .style(Style::default().fg(Palette::INK).bg(Palette::BACKGROUND))
+            .style(Style::default().fg(Palette::INK).bg(Palette::PANEL_BACKGROUND))
             .highlight_style(
                 Style::default()
                     .fg(Palette::SAPPHIRE)
