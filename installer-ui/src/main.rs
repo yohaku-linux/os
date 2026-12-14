@@ -10,7 +10,7 @@ use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, List, ListItem, ListState, Paragraph, Wrap},
+    widgets::{Block, BorderType, Borders, List, ListItem, ListState, Padding, Paragraph, Wrap},
     Frame, Terminal,
 };
 
@@ -24,6 +24,7 @@ impl Palette {
     const INK: Color = Color::Rgb(22, 49, 77);
     const MUTED: Color = Color::Rgb(91, 119, 148);
     const SAPPHIRE: Color = Color::Rgb(35, 105, 207);
+    const PANEL_BORDER: Color = Color::Rgb(190, 214, 240);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -349,7 +350,7 @@ fn draw_settings(frame: &mut Frame<'_>, area: Rect, app: &App) {
 
     let columns = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Min(0), Constraint::Length(48), Constraint::Min(0)])
+        .constraints([Constraint::Min(0), Constraint::Length(52), Constraint::Min(0)])
         .split(area);
 
     let items = app
@@ -360,15 +361,24 @@ fn draw_settings(frame: &mut Frame<'_>, area: Rect, app: &App) {
 
     let mut state = ListState::default();
     state.select(Some(app.timezone_index.min(app.timezones.len() - 1)));
+    let panel = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(Palette::PANEL_BORDER))
+        .style(Style::default().bg(Palette::BACKGROUND))
+        .padding(Padding::horizontal(1));
+
     frame.render_stateful_widget(
         List::new(items)
+            .block(panel)
+            .style(Style::default().fg(Palette::INK).bg(Palette::BACKGROUND))
             .highlight_style(
                 Style::default()
                     .fg(Palette::SAPPHIRE)
                     .bg(Palette::SOFT_BLUE)
                     .add_modifier(Modifier::BOLD),
             )
-            .highlight_symbol("  > "),
+            .highlight_symbol("  › "),
         columns[1],
         &mut state,
     );
