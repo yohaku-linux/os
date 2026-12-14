@@ -280,40 +280,33 @@ fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Percentage(28),
-            Constraint::Length(2),
+            Constraint::Percentage(31),
             Constraint::Length(3),
             Constraint::Length(2),
-            Constraint::Length(6),
+            Constraint::Length(8),
             Constraint::Length(3),
             Constraint::Min(1),
         ])
         .split(area);
 
     frame.render_widget(
-        Paragraph::new("YOHAKU LINUX")
-            .style(Style::default().fg(Palette::SAPPHIRE).add_modifier(Modifier::BOLD))
-            .alignment(Alignment::Center),
-        sections[1],
-    );
-    frame.render_widget(
         Paragraph::new("余白から、はじめよう。")
             .style(Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD))
             .alignment(Alignment::Center),
-        sections[2],
+        sections[1],
     );
     frame.render_widget(
         Paragraph::new("このPCにYohaku Linuxをインストールします。")
             .style(Style::default().fg(Palette::MUTED))
             .alignment(Alignment::Center),
-        sections[3],
+        sections[2],
     );
 
     frame.render_widget(
         Paragraph::new("PRESS ENTER TO BEGIN")
             .style(Style::default().fg(Color::Rgb(126, 145, 164)))
             .alignment(Alignment::Center),
-        sections[5],
+        sections[4],
     );
 }
 
