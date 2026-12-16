@@ -1,4 +1,11 @@
-use std::{collections::HashMap, io, process::Command};
+use std::{
+    collections::HashMap,
+    io,
+    process::Command,
+    sync::mpsc::{self, Receiver, TryRecvError},
+    thread,
+    time::Duration,
+};
 
 use crossterm::{
     event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
@@ -123,6 +130,8 @@ struct App {
     password_confirmation: String,
     hostname: String,
     network_connected: bool,
+    network_checking: bool,
+    network_check: Option<Receiver<bool>>,
     disk_index: usize,
     disks: Vec<Disk>,
     selected_disk: Option<String>,
@@ -148,6 +157,8 @@ impl App {
             password_confirmation: String::new(),
             hostname: "yohaku".to_owned(),
             network_connected: false,
+            network_checking: false,
+            network_check: None,
             disk_index: 0,
             disks: load_disks(),
             selected_disk: None,
@@ -156,12 +167,33 @@ impl App {
     }
 
     fn refresh_network(&mut self) {
-        self.network_connected = check_network();
-        self.notice = Some(if self.network_connected {
-            "インターネット接続を確認しました。".to_owned()
-        } else {
-            "接続を確認できません。Nキーからネットワークを設定してください。".to_owned()
+        let (sender, receiver) = mpsc::channel();
+        self.network_checking = true;
+        self.notice = None;
+        self.network_check = Some(receiver);
+
+        thread::spawn(move || {
+            let _ = sender.send(check_network());
         });
+    }
+
+    fn update_network_check(&mut self) {
+        let result = match self.network_check.as_ref().map(Receiver::try_recv) {
+            Some(Ok(connected)) => Some(Some(connected)),
+            Some(Err(TryRecvError::Disconnected)) => Some(None),
+            Some(Err(TryRecvError::Empty)) | None => None,
+        };
+
+        if let Some(result) = result {
+            self.network_check = None;
+            self.network_checking = false;
+            self.network_connected = result.unwrap_or(false);
+            self.notice = Some(match result {
+                Some(true) => "インターネット接続を確認しました。".to_owned(),
+                Some(false) => "接続を確認できません。ネットワーク設定を確認してください。".to_owned(),
+                None => "ネットワークの確認に失敗しました。".to_owned(),
+            });
+        }
     }
 
     fn handle_key(&mut self, key: KeyEvent) -> AppAction {
@@ -406,14 +438,10 @@ fn open_network_settings(
     terminal.clear()?;
 
     match result {
-        Ok(status) if status.success() => app.refresh_network(),
-        Ok(_) => {
-            app.network_connected = check_network();
-            app.notice = Some("ネットワーク設定を終了しました。".to_owned());
-        }
+        Ok(_) => app.refresh_network(),
         Err(error) => {
-            app.network_connected = check_network();
             app.notice = Some(format!("ネットワーク設定を起動できませんでした: {error}"));
+            app.refresh_network();
         }
     }
 
@@ -509,13 +537,17 @@ fn main() -> io::Result<()> {
     let mut app = App::new();
 
     loop {
+        app.update_network_check();
         terminal.draw(|frame| draw(frame, &app))?;
-        if let Event::Key(key) = event::read()? {
-            match app.handle_key(key) {
-                AppAction::None => {}
-                AppAction::Quit => break,
-                AppAction::OpenNetworkSettings => {
-                    open_network_settings(&mut terminal, &mut app)?;
+
+        if event::poll(Duration::from_millis(100))? {
+            if let Event::Key(key) = event::read()? {
+                match app.handle_key(key) {
+                    AppAction::None => {}
+                    AppAction::Quit => break,
+                    AppAction::OpenNetworkSettings => {
+                        open_network_settings(&mut terminal, &mut app)?;
+                    }
                 }
             }
         }
@@ -544,28 +576,26 @@ fn draw(frame: &mut Frame<'_>, app: &App) {
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .margin(2)
-        .constraints([Constraint::Length(2), Constraint::Min(8)])
+        .constraints([
+            Constraint::Length(2),
+            Constraint::Length(2),
+            Constraint::Min(6),
+        ])
         .split(area);
 
     draw_header(frame, sections[0], app.screen);
 
-    let content_area = if let Some(notice) = &app.notice {
-        let notice_sections = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([Constraint::Length(2), Constraint::Min(6)])
-            .split(sections[1]);
-
+    if let Some(notice) = &app.notice {
         frame.render_widget(
             Paragraph::new(notice.as_str())
                 .style(Style::default().fg(Palette::ERROR))
                 .alignment(Alignment::Left)
                 .wrap(Wrap { trim: false }),
-            notice_sections[0],
+            sections[1],
         );
-        notice_sections[1]
-    } else {
-        sections[1]
-    };
+    }
+
+    let content_area = sections[2];
 
     match app.screen {
         Screen::Welcome => draw_welcome(frame, content_area),
@@ -713,7 +743,13 @@ fn draw_network(frame: &mut Frame<'_>, area: Rect, app: &App) {
         ])
         .split(content);
 
-    let (status, status_color, description) = if app.network_connected {
+    let (status, status_color, description) = if app.network_checking {
+        (
+            "接続を確認しています",
+            Palette::SAPPHIRE,
+            "画面を操作しながら接続確認を待てます。",
+        )
+    } else if app.network_connected {
         (
             "接続を確認しました",
             Palette::SUCCESS,
@@ -723,7 +759,7 @@ fn draw_network(frame: &mut Frame<'_>, area: Rect, app: &App) {
         (
             "接続を確認できません",
             Palette::ERROR,
-            "Wi-Fiまたは有線LANを設定してください。Nキーでネットワーク設定を開けます。",
+            "Wi-Fiまたは有線LANを設定してください。ネットワーク設定を開いてください。",
         )
     };
 
@@ -749,10 +785,6 @@ fn draw_network(frame: &mut Frame<'_>, area: Rect, app: &App) {
                 Style::default().fg(Palette::MUTED),
             )),
             Line::from(""),
-            Line::from(Span::styled(
-                "ネットワーク設定を開いた後は、Rキーで接続を確認してください。",
-                Style::default().fg(Palette::MUTED),
-            )),
         ])
         .block(panel)
         .wrap(Wrap { trim: false }),
@@ -840,8 +872,8 @@ fn draw_account(frame: &mut Frame<'_>, area: Rect, app: &App) {
         ])
         .split(content);
 
-    let password_mask = "●".repeat(app.password.chars().count());
-    let confirmation_mask = "●".repeat(app.password_confirmation.chars().count());
+    let password_mask = "*".repeat(app.password.chars().count());
+    let confirmation_mask = "*".repeat(app.password_confirmation.chars().count());
 
     let fields = Layout::default()
         .direction(Direction::Vertical)
