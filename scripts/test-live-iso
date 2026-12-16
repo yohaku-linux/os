@@ -69,6 +69,22 @@ grep -Fq 'Gtk-4.0' installer-gui/main.py || {
   printf '失敗: GTK4が指定されていません。\n' >&2
   exit 1
 }
+grep -Fq 'font-size: 36px' installer-gui/main.py || {
+  printf '失敗: ようこそ画面の見出しサイズが設定されていません。\n' >&2
+  exit 1
+}
+grep -Fq 'font-size: 28px' installer-gui/main.py || {
+  printf '失敗: ページ見出しの文字サイズが設定されていません。\n' >&2
+  exit 1
+}
+grep -Fq 'font-size: 15px' installer-gui/main.py || {
+  printf '失敗: 説明文の文字サイズが設定されていません。\n' >&2
+  exit 1
+}
+if grep -Eq 'parted|mkfs|wipefs|yohaku-install' installer-gui/main.py; then
+  printf '失敗: GUI試作にディスク変更・インストール処理が含まれています。\n' >&2
+  exit 1
+fi
 grep -Fq 'parse_lsblk_pairs' installer-ui/src/main.rs || {
   printf '失敗: ディスク情報の読み取り処理がありません。\n' >&2
   exit 1
