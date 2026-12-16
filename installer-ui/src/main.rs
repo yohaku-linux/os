@@ -34,9 +34,6 @@ impl Palette {
     const PANEL_BORDER: Color = Color::Rgb(194, 216, 242);
     const PANEL_BACKGROUND: Color = Color::Rgb(255, 255, 255);
     const PANEL_SHADOW: Color = Color::Rgb(218, 231, 248);
-    const AURORA_BLUE: Color = Color::Rgb(135, 184, 245);
-    const AURORA_LILAC: Color = Color::Rgb(180, 174, 239);
-    const AURORA_AQUA: Color = Color::Rgb(126, 207, 225);
     const SUCCESS: Color = Color::Rgb(39, 133, 104);
     const ERROR: Color = Color::Rgb(180, 83, 83);
 }
@@ -565,8 +562,7 @@ fn main() -> io::Result<()> {
 
 fn draw(frame: &mut Frame<'_>, app: &App) {
     let area = frame.area();
-    draw_aurora_background(frame, area);
-
+    frame.render_widget(Block::default().style(Style::default().bg(Palette::BACKGROUND)), area);
     if area.width < 60 || area.height < 18 {
         frame.render_widget(
             Paragraph::new("画面を広げてください  /  推奨サイズ 80 x 24 以上")
@@ -580,13 +576,8 @@ fn draw(frame: &mut Frame<'_>, app: &App) {
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .margin(1)
-        .constraints([
-            Constraint::Length(3),
-            Constraint::Length(2),
-            Constraint::Min(6),
-        ])
+        .constraints([Constraint::Length(1), Constraint::Length(2), Constraint::Min(6)])
         .split(area);
-
     draw_header(frame, sections[0], app.screen);
 
     if let Some(notice) = &app.notice {
@@ -610,103 +601,14 @@ fn draw(frame: &mut Frame<'_>, app: &App) {
     }
 }
 
-fn draw_aurora_background(frame: &mut Frame<'_>, area: Rect) {
-    frame.render_widget(
-        Block::default().style(Style::default().bg(Palette::BACKGROUND)),
-        area,
-    );
-
-    let gradients = [
-        [
-            Color::Rgb(223, 239, 255),
-            Color::Rgb(228, 232, 255),
-            Color::Rgb(237, 231, 255),
-            Color::Rgb(222, 244, 250),
-            Color::Rgb(232, 242, 255),
-        ],
-        [
-            Color::Rgb(234, 244, 255),
-            Color::Rgb(237, 240, 255),
-            Color::Rgb(243, 239, 255),
-            Color::Rgb(234, 248, 252),
-            Color::Rgb(241, 247, 255),
-        ],
-    ];
-
-    for (row, colors) in gradients.iter().enumerate() {
-        if row as u16 >= area.height {
-            break;
-        }
-
-        let mut spans = Vec::new();
-        let mut remaining = area.width as usize;
-        for (index, color) in colors.iter().enumerate() {
-            let segments_left = colors.len() - index;
-            let width = if segments_left == 1 {
-                remaining
-            } else {
-                remaining / segments_left
-            };
-            if width > 0 {
-                spans.push(Span::styled(
-                    " ".repeat(width),
-                    Style::default().bg(*color),
-                ));
-                remaining -= width;
-            }
-        }
-
-        frame.render_widget(
-            Paragraph::new(Line::from(spans)),
-            Rect {
-                x: area.x,
-                y: area.y + row as u16,
-                width: area.width,
-                height: 1,
-            },
-        );
+fn centered_area(area: Rect, max_width: u16) -> Rect {
+    let width = area.width.min(max_width);
+    Rect {
+        x: area.x + area.width.saturating_sub(width) / 2,
+        y: area.y,
+        width,
+        height: area.height,
     }
-}
-
-fn draw_aurora_rule(frame: &mut Frame<'_>, area: Rect) {
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
-
-    let colors = [
-        Palette::AURORA_BLUE,
-        Palette::AURORA_LILAC,
-        Palette::AURORA_AQUA,
-        Color::Rgb(210, 231, 250),
-    ];
-    let mut spans = Vec::new();
-    let mut remaining = area.width as usize;
-
-    for (index, color) in colors.iter().enumerate() {
-        let segments_left = colors.len() - index;
-        let width = if segments_left == 1 {
-            remaining
-        } else {
-            remaining / segments_left
-        };
-        if width > 0 {
-            spans.push(Span::styled(
-                "━".repeat(width),
-                Style::default()
-                    .fg(*color)
-                    .bg(Palette::PANEL_BACKGROUND),
-            ));
-            remaining -= width;
-        }
-    }
-
-    frame.render_widget(
-        Paragraph::new(Line::from(spans)),
-        Rect {
-            height: 1,
-            ..area
-        },
-    );
 }
 
 fn draw_gloss_panel(frame: &mut Frame<'_>, area: Rect, title: &str) -> Rect {
@@ -721,106 +623,58 @@ fn draw_gloss_panel(frame: &mut Frame<'_>, area: Rect, title: &str) -> Rect {
             },
         );
     }
-
     let panel = Block::default()
         .title(Span::styled(
             format!("  {title}  "),
-            Style::default()
-                .fg(Palette::SAPPHIRE)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(Palette::SAPPHIRE).add_modifier(Modifier::BOLD),
         ))
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(Palette::PANEL_BORDER))
         .style(Style::default().bg(Palette::PANEL_BACKGROUND));
-
-    let mut inner = panel.inner(area);
+    let inner = panel.inner(area);
     frame.render_widget(panel, area);
-
-    if inner.height >= 2 {
-        draw_aurora_rule(
-            frame,
-            Rect {
-                x: inner.x,
-                y: inner.y,
-                width: inner.width,
-                height: 1,
-            },
-        );
-        inner.y += 1;
-        inner.height -= 1;
-    }
-
     inner
 }
 
 fn draw_header(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
-    let sections = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(1), Constraint::Length(1), Constraint::Min(0)])
-        .split(area);
     let columns = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(58), Constraint::Percentage(42)])
-        .split(sections[0]);
-
+        .split(area);
     frame.render_widget(
         Paragraph::new(Line::from(vec![
-            Span::styled(
-                "◆ ",
-                Style::default().fg(Palette::AURORA_AQUA),
-            ),
-            Span::styled(
-                "YOHAKU",
-                Style::default()
-                    .fg(Palette::INK)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                "  LINUX",
-                Style::default()
-                    .fg(Palette::SAPPHIRE)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                "  /  INSTALLER",
-                Style::default().fg(Palette::MUTED),
-            ),
+            Span::styled("◆ ", Style::default().fg(Palette::SAPPHIRE)),
+            Span::styled("YOHAKU", Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD)),
+            Span::styled("  LINUX", Style::default().fg(Palette::SAPPHIRE).add_modifier(Modifier::BOLD)),
+            Span::styled("  INSTALLER", Style::default().fg(Palette::MUTED)),
         ])),
         columns[0],
     );
 
     let stage = if screen == Screen::Welcome {
-        "LIVE INSTALLER".to_owned()
+        Line::from(Span::styled(
+            " WELCOME ",
+            Style::default().fg(Palette::SAPPHIRE).bg(Palette::SOFT_BLUE).add_modifier(Modifier::BOLD),
+        ))
     } else {
-        format!("  {:02} / 07   {}  ", screen.number(), screen.stage_label())
+        Line::from(vec![
+            Span::styled(
+                format!(" STEP {:02} / 07 ", screen.number()),
+                Style::default().fg(Palette::SAPPHIRE).bg(Palette::SOFT_BLUE).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(format!("  {}", screen.stage_label()), Style::default().fg(Palette::MUTED)),
+        ])
     };
-    frame.render_widget(
-        Paragraph::new(stage)
-            .style(
-                Style::default()
-                    .fg(Palette::SAPPHIRE)
-                    .bg(Palette::SOFT_BLUE)
-                    .add_modifier(Modifier::BOLD),
-            )
-            .alignment(Alignment::Right),
-        columns[1],
-    );
-
-    draw_aurora_rule(frame, sections[1]);
+    frame.render_widget(Paragraph::new(stage).alignment(Alignment::Right), columns[1]);
 }
 
 fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
-    let card_width = area.width.saturating_sub(8).min(100);
-    let card_height = area.height.saturating_sub(2);
-    let card = Rect {
-        x: area.x + area.width.saturating_sub(card_width) / 2,
-        y: area.y + 1,
-        width: card_width,
-        height: card_height,
-    };
-    let content = draw_gloss_panel(frame, card, "WELCOME TO YOHAKU");
-
+    let card = centered_area(
+        Rect { y: area.y + 1, height: area.height.saturating_sub(2), ..area },
+        104,
+    );
+    let content = draw_gloss_panel(frame, card, "WELCOME");
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -832,14 +686,9 @@ fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
             Constraint::Min(1),
         ])
         .split(content);
-
     frame.render_widget(
         Paragraph::new("余白から、はじめよう。")
-            .style(
-                Style::default()
-                    .fg(Palette::INK)
-                    .add_modifier(Modifier::BOLD),
-            )
+            .style(Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD))
             .alignment(Alignment::Center),
         sections[1],
     );
@@ -850,26 +699,15 @@ fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
         sections[2],
     );
     frame.render_widget(
-        Paragraph::new(
-            "ネットワーク、地域、アカウント、PC名、インストール先を順番に設定します。",
-        )
-        .style(
-            Style::default()
-                .fg(Palette::MUTED)
-                .bg(Palette::PANEL_BACKGROUND),
-        )
-        .alignment(Alignment::Center)
-        .wrap(Wrap { trim: false }),
+        Paragraph::new("ネットワーク、地域、アカウント、PC名、インストール先を順番に設定します。")
+            .style(Style::default().fg(Palette::MUTED).bg(Palette::PANEL_BACKGROUND))
+            .alignment(Alignment::Center)
+            .wrap(Wrap { trim: false }),
         sections[3],
     );
     frame.render_widget(
         Paragraph::new("PRESS ENTER TO BEGIN")
-            .style(
-                Style::default()
-                    .fg(Palette::SAPPHIRE)
-                    .bg(Palette::PANEL_BACKGROUND)
-                    .add_modifier(Modifier::BOLD),
-            )
+            .style(Style::default().fg(Palette::SAPPHIRE).bg(Palette::PANEL_BACKGROUND).add_modifier(Modifier::BOLD))
             .alignment(Alignment::Center),
         sections[4],
     );
@@ -883,33 +721,20 @@ fn draw_page_heading(
 ) -> Rect {
     let sections = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Length(2),
-            Constraint::Length(1),
-            Constraint::Min(1),
-        ])
+        .constraints([Constraint::Length(2), Constraint::Length(2), Constraint::Min(1)])
         .split(area);
-
     frame.render_widget(
         Paragraph::new(title)
-            .style(
-                Style::default()
-                    .fg(Palette::INK)
-                    .add_modifier(Modifier::BOLD),
-            ),
+            .style(Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD)),
         sections[0],
     );
-    draw_aurora_rule(frame, sections[1]);
     frame.render_widget(
         Paragraph::new(description)
             .style(Style::default().fg(Palette::MUTED))
             .wrap(Wrap { trim: false }),
-        sections[2],
+        sections[1],
     );
-
-    sections[4]
+    sections[2]
 }
 
 fn draw_network(frame: &mut Frame<'_>, area: Rect, app: &App) {
@@ -920,14 +745,7 @@ fn draw_network(frame: &mut Frame<'_>, area: Rect, app: &App) {
         "Yohaku Linuxのインストールにはインターネット接続が必要です。",
     );
 
-    let columns = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Min(0),
-            Constraint::Length(68),
-            Constraint::Min(0),
-        ])
-        .split(content);
+    let panel_area = centered_area(content, 84);
 
     let (status, status_color, description) = if app.network_checking {
         (
@@ -949,7 +767,6 @@ fn draw_network(frame: &mut Frame<'_>, area: Rect, app: &App) {
         )
     };
 
-    let panel_area = columns[1];
     let panel_content = draw_gloss_panel(frame, panel_area, "接続状態");
 
     let status_line = Line::from(vec![
@@ -994,16 +811,8 @@ fn draw_timezones(frame: &mut Frame<'_>, area: Rect, app: &App) {
         return;
     }
 
-    let columns = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Min(0),
-            Constraint::Length(52),
-            Constraint::Min(0),
-        ])
-        .split(content);
-
-    let panel_content = draw_gloss_panel(frame, columns[1], "地域を選択");
+    let panel_area = centered_area(content, 68);
+    let panel_content = draw_gloss_panel(frame, panel_area, "地域を選択");
     let items = app
         .timezones
         .iter()
@@ -1040,14 +849,7 @@ fn draw_account(frame: &mut Frame<'_>, area: Rect, app: &App) {
         "ログインに使用するユーザー名とパスワードを設定します。",
     );
 
-    let columns = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Min(0),
-            Constraint::Length(72),
-            Constraint::Min(0),
-        ])
-        .split(content);
+    let panel_area = centered_area(content, 84);
 
     let password_mask = "*".repeat(app.password.chars().count());
     let confirmation_mask = "*".repeat(app.password_confirmation.chars().count());
@@ -1062,7 +864,7 @@ fn draw_account(frame: &mut Frame<'_>, area: Rect, app: &App) {
             Constraint::Length(3),
             Constraint::Min(0),
         ])
-        .split(columns[1]);
+        .split(panel_area);
 
     draw_input_field(
         frame,
@@ -1098,19 +900,11 @@ fn draw_hostname(frame: &mut Frame<'_>, area: Rect, app: &App) {
         "ネットワーク上でこのPCを識別する名前を設定します。",
     );
 
-    let columns = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Min(0),
-            Constraint::Length(72),
-            Constraint::Min(0),
-        ])
-        .split(content);
-
+    let panel_area = centered_area(content, 84);
     let fields = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(3), Constraint::Length(2)])
-        .split(columns[1]);
+        .split(panel_area);
 
     draw_input_field(
         frame,
@@ -1202,7 +996,8 @@ fn draw_disks(frame: &mut Frame<'_>, area: Rect, app: &App) {
         .constraints([Constraint::Min(5), Constraint::Length(2)])
         .split(content);
 
-    let panel_content = draw_gloss_panel(frame, sections[0], "利用可能なディスク");
+    let panel_area = centered_area(sections[0], 104);
+    let panel_content = draw_gloss_panel(frame, panel_area, "利用可能なディスク");
     let table_sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Min(1)])
@@ -1294,14 +1089,7 @@ fn draw_summary(frame: &mut Frame<'_>, area: Rect, app: &App) {
         "インストールを始める前に、設定内容を確認してください。",
     );
 
-    let columns = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Min(0),
-            Constraint::Length(76),
-            Constraint::Min(0),
-        ])
-        .split(content);
+    let panel_area = centered_area(content, 88);
 
     let disk = app.selected_disk.as_deref().unwrap_or("未選択");
     let rows = vec![
@@ -1331,7 +1119,7 @@ fn draw_summary(frame: &mut Frame<'_>, area: Rect, app: &App) {
         )),
     ];
 
-    let panel_content = draw_gloss_panel(frame, columns[1], "インストール設定");
+    let panel_content = draw_gloss_panel(frame, panel_area, "インストール設定");
     frame.render_widget(
         Paragraph::new(rows)
             .style(Style::default().bg(Palette::PANEL_BACKGROUND))
