@@ -17,7 +17,7 @@ use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, List, ListItem, ListState, Paragraph, Wrap},
+    widgets::{Block, List, ListItem, ListState, Paragraph, Wrap},
     Frame, Terminal,
 };
 
@@ -26,14 +26,12 @@ const MIN_DISK_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 struct Palette;
 
 impl Palette {
-    const BACKGROUND: Color = Color::Rgb(243, 248, 255);
-    const SOFT_BLUE: Color = Color::Rgb(229, 241, 255);
-    const INK: Color = Color::Rgb(22, 49, 77);
-    const MUTED: Color = Color::Rgb(91, 119, 148);
-    const SAPPHIRE: Color = Color::Rgb(43, 112, 211);
-    const PANEL_BORDER: Color = Color::Rgb(194, 216, 242);
-    const PANEL_BACKGROUND: Color = Color::Rgb(255, 255, 255);
-    const PANEL_SHADOW: Color = Color::Rgb(218, 231, 248);
+    const BACKGROUND: Color = Color::Rgb(255, 255, 255);
+    const SOFT_GRAY: Color = Color::Rgb(245, 246, 248);
+    const INPUT_BACKGROUND: Color = Color::Rgb(249, 249, 250);
+    const INK: Color = Color::Rgb(34, 39, 45);
+    const MUTED: Color = Color::Rgb(120, 126, 134);
+    const SAPPHIRE: Color = Color::Rgb(65, 91, 132);
     const SUCCESS: Color = Color::Rgb(39, 133, 104);
     const ERROR: Color = Color::Rgb(180, 83, 83);
 }
@@ -562,7 +560,10 @@ fn main() -> io::Result<()> {
 
 fn draw(frame: &mut Frame<'_>, app: &App) {
     let area = frame.area();
-    frame.render_widget(Block::default().style(Style::default().bg(Palette::BACKGROUND)), area);
+    frame.render_widget(
+        Block::default().style(Style::default().bg(Palette::BACKGROUND)),
+        area,
+    );
     if area.width < 60 || area.height < 18 {
         frame.render_widget(
             Paragraph::new("画面を広げてください  /  推奨サイズ 80 x 24 以上")
@@ -575,7 +576,7 @@ fn draw(frame: &mut Frame<'_>, app: &App) {
 
     let sections = Layout::default()
         .direction(Direction::Vertical)
-        .margin(1)
+        .margin(2)
         .constraints([Constraint::Length(1), Constraint::Length(2), Constraint::Min(6)])
         .split(area);
     draw_header(frame, sections[0], app.screen);
@@ -583,7 +584,7 @@ fn draw(frame: &mut Frame<'_>, app: &App) {
     if let Some(notice) = &app.notice {
         frame.render_widget(
             Paragraph::new(notice.as_str())
-                .style(Style::default().fg(Palette::ERROR))
+                .style(Style::default().fg(Palette::ERROR).bg(Palette::BACKGROUND))
                 .alignment(Alignment::Left)
                 .wrap(Wrap { trim: false }),
             sections[1],
@@ -611,30 +612,24 @@ fn centered_area(area: Rect, max_width: u16) -> Rect {
     }
 }
 
-fn draw_gloss_panel(frame: &mut Frame<'_>, area: Rect, title: &str) -> Rect {
-    if area.width > 2 && area.height > 2 {
-        frame.render_widget(
-            Block::default().style(Style::default().bg(Palette::PANEL_SHADOW)),
-            Rect {
-                x: area.x + 1,
-                y: area.y + 1,
-                width: area.width - 1,
-                height: area.height - 1,
-            },
-        );
+fn draw_section(frame: &mut Frame<'_>, area: Rect, title: &str) -> Rect {
+    frame.render_widget(
+        Paragraph::new(title)
+            .style(Style::default().fg(Palette::MUTED).add_modifier(Modifier::BOLD)),
+        Rect {
+            x: area.x,
+            y: area.y,
+            width: area.width,
+            height: 1,
+        },
+    );
+
+    Rect {
+        x: area.x,
+        y: area.y.saturating_add(2),
+        width: area.width,
+        height: area.height.saturating_sub(2),
     }
-    let panel = Block::default()
-        .title(Span::styled(
-            format!("  {title}  "),
-            Style::default().fg(Palette::SAPPHIRE).add_modifier(Modifier::BOLD),
-        ))
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Palette::PANEL_BORDER))
-        .style(Style::default().bg(Palette::PANEL_BACKGROUND));
-    let inner = panel.inner(area);
-    frame.render_widget(panel, area);
-    inner
 }
 
 fn draw_header(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
@@ -642,11 +637,17 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(58), Constraint::Percentage(42)])
         .split(area);
+
     frame.render_widget(
         Paragraph::new(Line::from(vec![
-            Span::styled("◆ ", Style::default().fg(Palette::SAPPHIRE)),
-            Span::styled("YOHAKU", Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD)),
-            Span::styled("  LINUX", Style::default().fg(Palette::SAPPHIRE).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "YOHAKU",
+                Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                "  LINUX",
+                Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD),
+            ),
             Span::styled("  INSTALLER", Style::default().fg(Palette::MUTED)),
         ])),
         columns[0],
@@ -654,38 +655,45 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
 
     let stage = if screen == Screen::Welcome {
         Line::from(Span::styled(
-            " WELCOME ",
-            Style::default().fg(Palette::SAPPHIRE).bg(Palette::SOFT_BLUE).add_modifier(Modifier::BOLD),
+            "WELCOME",
+            Style::default().fg(Palette::MUTED).add_modifier(Modifier::BOLD),
         ))
     } else {
         Line::from(vec![
             Span::styled(
-                format!(" STEP {:02} / 07 ", screen.number()),
-                Style::default().fg(Palette::SAPPHIRE).bg(Palette::SOFT_BLUE).add_modifier(Modifier::BOLD),
+                format!("{:02} / 07", screen.number()),
+                Style::default().fg(Palette::SAPPHIRE).add_modifier(Modifier::BOLD),
             ),
-            Span::styled(format!("  {}", screen.stage_label()), Style::default().fg(Palette::MUTED)),
+            Span::styled(
+                format!("  {}", screen.stage_label()),
+                Style::default().fg(Palette::MUTED),
+            ),
         ])
     };
     frame.render_widget(Paragraph::new(stage).alignment(Alignment::Right), columns[1]);
 }
 
 fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
-    let card = centered_area(
-        Rect { y: area.y + 1, height: area.height.saturating_sub(2), ..area },
-        104,
+    let content = centered_area(
+        Rect {
+            y: area.y + 1,
+            height: area.height.saturating_sub(2),
+            ..area
+        },
+        96,
     );
-    let content = draw_gloss_panel(frame, card, "WELCOME");
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Percentage(27),
+            Constraint::Percentage(28),
             Constraint::Length(2),
-            Constraint::Length(1),
-            Constraint::Length(3),
+            Constraint::Length(2),
+            Constraint::Length(2),
             Constraint::Length(2),
             Constraint::Min(1),
         ])
         .split(content);
+
     frame.render_widget(
         Paragraph::new("余白から、はじめよう。")
             .style(Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD))
@@ -699,15 +707,15 @@ fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
         sections[2],
     );
     frame.render_widget(
-        Paragraph::new("ネットワーク、地域、アカウント、PC名、インストール先を順番に設定します。")
-            .style(Style::default().fg(Palette::MUTED).bg(Palette::PANEL_BACKGROUND))
+        Paragraph::new("ネットワークからインストール先まで、必要なことだけを設定します。")
+            .style(Style::default().fg(Palette::MUTED))
             .alignment(Alignment::Center)
             .wrap(Wrap { trim: false }),
         sections[3],
     );
     frame.render_widget(
-        Paragraph::new("PRESS ENTER TO BEGIN")
-            .style(Style::default().fg(Palette::SAPPHIRE).bg(Palette::PANEL_BACKGROUND).add_modifier(Modifier::BOLD))
+        Paragraph::new("Enter を押して開始")
+            .style(Style::default().fg(Palette::SAPPHIRE).add_modifier(Modifier::BOLD))
             .alignment(Alignment::Center),
         sections[4],
     );
@@ -723,6 +731,7 @@ fn draw_page_heading(
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(2), Constraint::Length(2), Constraint::Min(1)])
         .split(area);
+
     frame.render_widget(
         Paragraph::new(title)
             .style(Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD)),
@@ -767,7 +776,7 @@ fn draw_network(frame: &mut Frame<'_>, area: Rect, app: &App) {
         )
     };
 
-    let panel_content = draw_gloss_panel(frame, panel_area, "接続状態");
+    let panel_content = draw_section(frame, panel_area, "接続状態");
 
     let status_line = Line::from(vec![
         Span::styled("● ", Style::default().fg(status_color)),
@@ -787,7 +796,7 @@ fn draw_network(frame: &mut Frame<'_>, area: Rect, app: &App) {
                 Style::default().fg(Palette::MUTED),
             )),
         ])
-        .style(Style::default().bg(Palette::PANEL_BACKGROUND))
+        .style(Style::default().bg(Palette::BACKGROUND))
         .wrap(Wrap { trim: false }),
         panel_content,
     );
@@ -804,15 +813,14 @@ fn draw_timezones(frame: &mut Frame<'_>, area: Rect, app: &App) {
     if app.timezones.is_empty() {
         frame.render_widget(
             Paragraph::new("タイムゾーン一覧を読み込めませんでした。")
-                .style(Style::default().fg(Palette::ERROR))
-                .alignment(Alignment::Center),
+                .style(Style::default().fg(Palette::ERROR)),
             content,
         );
         return;
     }
 
-    let panel_area = centered_area(content, 68);
-    let panel_content = draw_gloss_panel(frame, panel_area, "地域を選択");
+    let list_area = centered_area(content, 68);
+    let list_area = draw_section(frame, list_area, "地域を選択");
     let items = app
         .timezones
         .iter()
@@ -824,19 +832,15 @@ fn draw_timezones(frame: &mut Frame<'_>, area: Rect, app: &App) {
 
     frame.render_stateful_widget(
         List::new(items)
-            .style(
-                Style::default()
-                    .fg(Palette::INK)
-                    .bg(Palette::PANEL_BACKGROUND),
-            )
+            .style(Style::default().fg(Palette::INK).bg(Palette::BACKGROUND))
             .highlight_style(
                 Style::default()
                     .fg(Palette::SAPPHIRE)
-                    .bg(Palette::SOFT_BLUE)
+                    .bg(Palette::SOFT_GRAY)
                     .add_modifier(Modifier::BOLD),
             )
             .highlight_symbol("  › "),
-        panel_content,
+        list_area,
         &mut state,
     );
 }
@@ -930,46 +934,47 @@ fn draw_input_field(
     placeholder: &str,
     active: bool,
 ) {
-    if area.width > 2 && area.height > 2 {
-        frame.render_widget(
-            Block::default().style(Style::default().bg(Palette::PANEL_SHADOW)),
-            Rect {
-                x: area.x + 1,
-                y: area.y + 1,
-                width: area.width - 1,
-                height: area.height - 1,
-            },
-        );
-    }
-
-    let border_color = if active {
-        Palette::SAPPHIRE
-    } else {
-        Palette::PANEL_BORDER
+    let label_area = Rect {
+        x: area.x,
+        y: area.y,
+        width: area.width,
+        height: 1,
     };
-    let panel = Block::default()
-        .title(Span::styled(
-            format!("  {label}  "),
+    frame.render_widget(
+        Paragraph::new(label).style(
             Style::default()
                 .fg(if active { Palette::SAPPHIRE } else { Palette::MUTED })
-                .add_modifier(Modifier::BOLD),
-        ))
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(border_color))
-        .style(Style::default().bg(Palette::PANEL_BACKGROUND))
-        .padding(ratatui::widgets::Padding::horizontal(2));
-    let inner = panel.inner(area);
-    frame.render_widget(panel, area);
+                .add_modifier(if active { Modifier::BOLD } else { Modifier::empty() }),
+        ),
+        label_area,
+    );
 
+    let input_area = Rect {
+        x: area.x,
+        y: area.y.saturating_add(1),
+        width: area.width,
+        height: 1,
+    };
+    let input_background = if active {
+        Palette::SOFT_GRAY
+    } else {
+        Palette::INPUT_BACKGROUND
+    };
+    frame.render_widget(
+        Block::default().style(Style::default().bg(input_background)),
+        input_area,
+    );
+
+    let text_area = Rect {
+        x: input_area.x.saturating_add(2),
+        y: input_area.y,
+        width: input_area.width.saturating_sub(3),
+        height: 1,
+    };
     let text_style = if value.is_empty() {
         Style::default().fg(Palette::MUTED)
     } else {
-        Style::default().fg(if active {
-            Palette::SAPPHIRE
-        } else {
-            Palette::INK
-        })
+        Style::default().fg(if active { Palette::SAPPHIRE } else { Palette::INK })
     };
     let display = if value.is_empty() {
         format!("{placeholder}{}", if active { "▏" } else { "" })
@@ -978,8 +983,8 @@ fn draw_input_field(
     };
 
     frame.render_widget(
-        Paragraph::new(display).style(text_style.bg(Palette::PANEL_BACKGROUND)),
-        inner,
+        Paragraph::new(display).style(text_style.bg(input_background)),
+        text_area,
     );
 }
 
@@ -996,32 +1001,24 @@ fn draw_disks(frame: &mut Frame<'_>, area: Rect, app: &App) {
         .constraints([Constraint::Min(5), Constraint::Length(2)])
         .split(content);
 
-    let panel_area = centered_area(sections[0], 104);
-    let panel_content = draw_gloss_panel(frame, panel_area, "利用可能なディスク");
+    let list_area = centered_area(sections[0], 104);
+    let list_area = draw_section(frame, list_area, "利用可能なディスク");
     let table_sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Min(1)])
-        .split(panel_content);
+        .split(list_area);
 
     frame.render_widget(
         Paragraph::new("デバイス                    容量        モデル")
-            .style(
-                Style::default()
-                    .fg(Palette::MUTED)
-                    .bg(Palette::SOFT_BLUE),
-            ),
+            .style(Style::default().fg(Palette::MUTED).bg(Palette::BACKGROUND)),
         table_sections[0],
     );
 
     if app.disks.is_empty() {
         frame.render_widget(
             Paragraph::new("インストールに使用できるディスクが見つかりません。")
-                .style(
-                    Style::default()
-                        .fg(Palette::MUTED)
-                        .bg(Palette::PANEL_BACKGROUND),
-                )
-                .alignment(Alignment::Center),
+                .style(Style::default().fg(Palette::MUTED).bg(Palette::BACKGROUND))
+                .alignment(Alignment::Left),
             table_sections[1],
         );
     } else {
@@ -1056,15 +1053,11 @@ fn draw_disks(frame: &mut Frame<'_>, area: Rect, app: &App) {
         state.select(Some(app.disk_index.min(app.disks.len().saturating_sub(1))));
         frame.render_stateful_widget(
             List::new(items)
-                .style(
-                    Style::default()
-                        .fg(Palette::INK)
-                        .bg(Palette::PANEL_BACKGROUND),
-                )
+                .style(Style::default().fg(Palette::INK).bg(Palette::BACKGROUND))
                 .highlight_style(
                     Style::default()
                         .fg(Palette::SAPPHIRE)
-                        .bg(Palette::SOFT_BLUE)
+                        .bg(Palette::SOFT_GRAY)
                         .add_modifier(Modifier::BOLD),
                 )
                 .highlight_symbol("  › "),
@@ -1089,7 +1082,8 @@ fn draw_summary(frame: &mut Frame<'_>, area: Rect, app: &App) {
         "インストールを始める前に、設定内容を確認してください。",
     );
 
-    let panel_area = centered_area(content, 88);
+    let summary_area = centered_area(content, 88);
+    let summary_area = draw_section(frame, summary_area, "インストール設定");
 
     let disk = app.selected_disk.as_deref().unwrap_or("未選択");
     let rows = vec![
@@ -1119,12 +1113,11 @@ fn draw_summary(frame: &mut Frame<'_>, area: Rect, app: &App) {
         )),
     ];
 
-    let panel_content = draw_gloss_panel(frame, panel_area, "インストール設定");
     frame.render_widget(
         Paragraph::new(rows)
-            .style(Style::default().bg(Palette::PANEL_BACKGROUND))
+            .style(Style::default().bg(Palette::BACKGROUND))
             .wrap(Wrap { trim: false }),
-        panel_content,
+        summary_area,
     );
 }
 
