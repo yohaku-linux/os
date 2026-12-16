@@ -25,8 +25,6 @@
       font-engine = "pango";
       font-name = "Noto Sans Mono CJK JP";
       font-size = 20;
-      grab-zoom-in = "<Ctrl>plus";
-      grab-zoom-out = "<Ctrl>minus";
       palette = "base16-light";
       xkb-layout = "jp";
       xkb-model = "jp106";
