@@ -65,8 +65,8 @@ grep -Fq 'Gtk.Application' installer-gui/main.py || {
   printf '失敗: GTK4アプリケーションのエントリーポイントがありません。\n' >&2
   exit 1
 }
-grep -Fq 'Gtk-4.0' installer-gui/main.py || {
-  printf '失敗: GTK4が指定されていません。\n' >&2
+grep -Fq 'gi.require_version("Gtk", "4.0")' installer-gui/main.py || {
+  printf '失敗: GTK 4.0が指定されていません。\n' >&2
   exit 1
 }
 grep -Fq 'font-size: 36px' installer-gui/main.py || {
