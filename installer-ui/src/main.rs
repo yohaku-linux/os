@@ -76,14 +76,6 @@ enum AccountField {
 }
 
 impl AccountField {
-    fn index(self) -> usize {
-        match self {
-            Self::Username => 0,
-            Self::Password => 1,
-            Self::ConfirmPassword => 2,
-        }
-    }
-
     fn next(self) -> Self {
         match self {
             Self::Username => Self::Password,
