@@ -97,8 +97,6 @@ ly_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.
 kmscon_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.kmscon.enable)"
 kmscon_font="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.kmscon.config.font-name)"
 kmscon_font_size="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.kmscon.config.font-size)"
-kmscon_zoom_in="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.kmscon.config.grab-zoom-in)"
-kmscon_zoom_out="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.kmscon.config.grab-zoom-out)"
 kmscon_palette="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.kmscon.config.palette)"
 fontconfig_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.fonts.fontconfig.enable)"
 font_packages="$(nix eval --json .#nixosConfigurations.yohaku-live.config.fonts.packages)"
@@ -110,8 +108,6 @@ login_script="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.programs
 [[ "$kmscon_enabled" == "true" ]] || { printf '失敗: KMSCONが有効になっていません。\n' >&2; exit 1; }
 [[ "$kmscon_font" == "Noto Sans Mono CJK JP" ]] || { printf '失敗: 日本語フォントが設定されていません。\n' >&2; exit 1; }
 [[ "$kmscon_font_size" == "20" ]] || { printf '失敗: KMSCONのフォントサイズが20pxではありません。\n' >&2; exit 1; }
-[[ "$kmscon_zoom_in" == "<Ctrl>plus" ]] || { printf '失敗: KMSCONの文字拡大ショートカットが設定されていません。\n' >&2; exit 1; }
-[[ "$kmscon_zoom_out" == "<Ctrl>minus" ]] || { printf '失敗: KMSCONの文字縮小ショートカットが設定されていません。\n' >&2; exit 1; }
 grep -Fq 'noto-fonts-cjk-sans' <<<"$font_packages" || { printf '失敗: Noto CJKフォントがLive ISOに含まれていません。\n' >&2; exit 1; }
 [[ "$kmscon_palette" == "base16-light" ]] || { printf '失敗: KMSCONライトパレットが設定されていません。\n' >&2; exit 1; }
 [[ "$fontconfig_enabled" == "true" ]] || { printf '失敗: KMSCON用fontconfigが有効になっていません。\n' >&2; exit 1; }
@@ -157,7 +153,6 @@ cat <<EOF
   4. ディスク選択画面にQEMUの40 GiB仮想ディスクが表示される
   5. ディスクを選択しても書き込みが行われない
   6. Qキーで終了するとrootシェルに戻る
-  7. Ctrl + plus / Ctrl + minus で文字サイズを変更できる
 
 プレビュー終了後、従来のインストール処理を起動する場合は次を実行します。
   yohaku-install
