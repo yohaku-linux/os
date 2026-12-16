@@ -15,12 +15,9 @@
     let
       system = "x86_64-linux";
 
-      baseModules = [
+      sharedModules = [
         ./nixos/modules/base.nix
         ./nixos/modules/japanese.nix
-      ];
-
-      sharedModules = baseModules ++ [
         ./nixos/modules/desktop/niri.nix
         ./nixos/modules/desktop/packages.nix
       ];
@@ -42,9 +39,8 @@
       nixosConfigurations.yohaku-live = nixpkgs.lib.nixosSystem {
         inherit system;
 
-        # The Live ISO is an installer environment, not the installed
-        # Niri desktop. Keep its boot/session stack independent.
-        modules = baseModules ++ [
+        modules = [
+          self.nixosModules.default
           ./nixos/iso/live.nix
           ./nixos/iso/installer.nix
         ];

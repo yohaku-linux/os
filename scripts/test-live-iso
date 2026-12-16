@@ -9,7 +9,7 @@ if [[ ! -f flake.lock ]]; then
   nix flake lock
 fi
 
-printf 'GTK4インストーラーとLive ISOの設定を確認しています...\n'
+printf 'RatatuiプレビューとLive ISOの設定を確認しています...\n'
 bash -n scripts/test-live-iso
 bash -n scripts/yohaku-install
 
@@ -57,34 +57,10 @@ grep -Fq 'yohaku-installer-preview' nixos/iso/installer.nix || {
   printf '失敗: Live ISOにRatatuiプレビューが含まれていません。\n' >&2
   exit 1
 }
-grep -Fq 'yohaku-installer-gui' nixos/iso/installer.nix || {
-  printf '失敗: GTK4インストーラーがLive ISOに含まれていません。\n' >&2
+grep -Fq 'yohaku-installer-preview' nixos/iso/live.nix || {
+  printf '失敗: Live ISO起動時にRatatuiプレビューが起動しません。\n' >&2
   exit 1
 }
-grep -Fq 'Gtk.Application' installer-gui/main.py || {
-  printf '失敗: GTK4アプリケーションのエントリーポイントがありません。\n' >&2
-  exit 1
-}
-grep -Fq 'gi.require_version("Gtk", "4.0")' installer-gui/main.py || {
-  printf '失敗: GTK 4.0が指定されていません。\n' >&2
-  exit 1
-}
-grep -Fq 'font-size: 36px' installer-gui/main.py || {
-  printf '失敗: ようこそ画面の見出しサイズが設定されていません。\n' >&2
-  exit 1
-}
-grep -Fq 'font-size: 28px' installer-gui/main.py || {
-  printf '失敗: ページ見出しの文字サイズが設定されていません。\n' >&2
-  exit 1
-}
-grep -Fq 'font-size: 15px' installer-gui/main.py || {
-  printf '失敗: 説明文の文字サイズが設定されていません。\n' >&2
-  exit 1
-}
-if grep -Eq 'parted|mkfs|wipefs|yohaku-install' installer-gui/main.py; then
-  printf '失敗: GUI試作にディスク変更・インストール処理が含まれています。\n' >&2
-  exit 1
-fi
 grep -Fq 'parse_lsblk_pairs' installer-ui/src/main.rs || {
   printf '失敗: ディスク情報の読み取り処理がありません。\n' >&2
   exit 1
@@ -94,19 +70,15 @@ grep -Fq -- '"--bytes"' installer-ui/src/main.rs || {
   exit 1
 }
 qemu_command="$(sed -n '/^nix shell nixpkgs#qemu --command qemu-system-x86_64 /,$p' scripts/test-live-iso)"
-grep -Fq -- '-device virtio-gpu-pci' <<<"$qemu_command" || {
-  printf '失敗: Cage向けのvirtio-gpu-pciデバイスを使用していません。\n' >&2
-  exit 1
-}
-grep -Fq -- '-vga none' <<<"$qemu_command" || {
-  printf '失敗: QEMUの標準VGAデバイスが無効になっていません。\n' >&2
+grep -Fq -- '-device virtio-vga' <<<"$qemu_command" || {
+  printf '失敗: QEMUで標準のvirtio-vgaデバイスを使用していません。\n' >&2
   exit 1
 }
 grep -Fq -- '-display gtk' <<<"$qemu_command" || {
   printf '失敗: QEMUで標準のGTK表示を使用していません。\n' >&2
   exit 1
 }
-if grep -Eq -- 'virtio-gpu-pci,xres=|zoom-to-fit=' <<<"$qemu_command"; then
+if grep -Eq -- 'virtio-vga,xres=|zoom-to-fit=' <<<"$qemu_command"; then
   printf '失敗: QEMU画面の解像度または拡大率が固定されています。\n' >&2
   exit 1
 fi
@@ -119,44 +91,27 @@ grep -Fq 'ERASE $INSTALL_DISK' scripts/yohaku-install || {
   exit 1
 }
 
-cage_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.cage.enable)"
-cage_user="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.cage.user)"
-cage_program="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.cage.program)"
-installer_user_normal="$(nix eval --json .#nixosConfigurations.yohaku-live.config.users.users.nixos.isNormalUser)"
-niri_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.programs.niri.enable)"
-cage_input_override="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.cage.environment.WLR_LIBINPUT_NO_DEVICES)"
-cage_renderer="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.cage.environment.WLR_RENDERER)"
-cage_cursor="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.cage.environment.WLR_NO_HARDWARE_CURSORS)"
-gtk_renderer="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.cage.environment.GSK_RENDERER)"
-cage_extra_args="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.cage.extraArguments)"
-default_unit="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.systemd.defaultUnit)"
+autologin_user="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.getty.autologinUser)"
+autologin_once="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.getty.autologinOnce)"
 ly_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.displayManager.ly.enable)"
 kmscon_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.kmscon.enable)"
+kmscon_font="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.kmscon.config.font-name)"
+kmscon_font_size="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.kmscon.config.font-size)"
+kmscon_palette="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.kmscon.config.palette)"
 fontconfig_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.fonts.fontconfig.enable)"
-sans_serif_fonts="$(nix eval --json .#nixosConfigurations.yohaku-live.config.fonts.fontconfig.defaultFonts.sansSerif)"
 font_packages="$(nix eval --json .#nixosConfigurations.yohaku-live.config.fonts.packages)"
+login_script="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.programs.bash.loginShellInit)"
 
-[[ "$cage_enabled" == "true" ]] || { printf '失敗: Cageが有効になっていません。\n' >&2; exit 1; }
-[[ "$cage_user" == "nixos" ]] || { printf '失敗: CageがLive ISO標準ユーザーnixosで起動する設定ではありません。\n' >&2; exit 1; }
-[[ "$installer_user_normal" == "true" ]] || { printf '失敗: Live ISO標準ユーザーnixosが通常ユーザーとして存在しません。\n' >&2; exit 1; }
-[[ "$niri_enabled" == "false" ]] || { printf '失敗: Live ISOに通常デスクトップ用Niriが読み込まれています。\n' >&2; exit 1; }
-[[ "$cage_input_override" == "1" ]] || { printf '失敗: Cageの入力デバイス待機回避が設定されていません。\n' >&2; exit 1; }
-[[ "$cage_renderer" == "pixman" ]] || { printf '失敗: Cageのソフトウェア描画が設定されていません。\n' >&2; exit 1; }
-[[ "$cage_cursor" == "1" ]] || { printf '失敗: ソフトウェアカーソルが設定されていません。\n' >&2; exit 1; }
-[[ "$gtk_renderer" == "cairo" ]] || { printf '失敗: GTK4のCairo描画が設定されていません。\n' >&2; exit 1; }
-[[ "$cage_extra_args" == *'"-D"'* && "$cage_extra_args" == *'"-s"'* ]] || { printf '失敗: CageのデバッグログまたはTTY切り替えが有効ではありません。\n' >&2; exit 1; }
-[[ "$default_unit" == "graphical.target" ]] || { printf '失敗: Live ISOの起動先がgraphical.targetではありません。\n' >&2; exit 1; }
-[[ "$cage_program" == *"yohaku-installer-gui"* ]] || { printf '失敗: CageがGTK4インストーラーを起動する設定ではありません。\n' >&2; exit 1; }
+[[ "$autologin_user" == "root" ]] || { printf '失敗: 自動ログインユーザーがrootではありません。\n' >&2; exit 1; }
+[[ "$autologin_once" == "false" ]] || { printf '失敗: KMSCON自動ログイン設定を確認できません。\n' >&2; exit 1; }
 [[ "$ly_enabled" == "false" ]] || { printf '失敗: Live ISOでLyが無効になっていません。\n' >&2; exit 1; }
-[[ "$kmscon_enabled" == "false" ]] || { printf '失敗: GTK4用にKMSCONが無効になっていません。\n' >&2; exit 1; }
-grep -Fq 'Noto Sans CJK JP' <<<"$sans_serif_fonts" || { printf '失敗: GTK4用の日本語サンセリフフォントが設定されていません。\n' >&2; exit 1; }
+[[ "$kmscon_enabled" == "true" ]] || { printf '失敗: KMSCONが有効になっていません。\n' >&2; exit 1; }
+[[ "$kmscon_font" == "Noto Sans Mono CJK JP" ]] || { printf '失敗: 日本語フォントが設定されていません。\n' >&2; exit 1; }
+[[ "$kmscon_font_size" == "20" ]] || { printf '失敗: KMSCONのフォントサイズが20pxではありません。\n' >&2; exit 1; }
 grep -Fq 'noto-fonts-cjk-sans' <<<"$font_packages" || { printf '失敗: Noto CJKフォントがLive ISOに含まれていません。\n' >&2; exit 1; }
-[[ "$fontconfig_enabled" == "true" ]] || { printf '失敗: GTK4用fontconfigが有効になっていません。\n' >&2; exit 1; }
-
-python_cache="$(mktemp -d)"
-PYTHONPYCACHEPREFIX="$python_cache" nix shell nixpkgs#python3 --command python3 -m py_compile installer-gui/main.py
-rm -rf "$python_cache"
-
+[[ "$kmscon_palette" == "base16-light" ]] || { printf '失敗: KMSCONライトパレットが設定されていません。\n' >&2; exit 1; }
+[[ "$fontconfig_enabled" == "true" ]] || { printf '失敗: KMSCON用fontconfigが有効になっていません。\n' >&2; exit 1; }
+grep -Fq 'yohaku-installer-preview' <<<"$login_script" || { printf '失敗: ログイン時にプレビューを起動する設定がありません。\n' >&2; exit 1; }
 
 printf '設定チェックに成功しました。\n'
 printf 'Live ISOをビルドしています...\n'
@@ -192,23 +147,17 @@ cat <<EOF
 これからUEFIモードでLive ISOを起動します。
 
 確認すること:
-  1. 起動後、Cage上でYohaku LinuxのGTK4インストーラーが全画面表示される
-  2. ようこそ・タイムゾーン・ディスク選択の3画面を移動できる
-  3. 見出し・説明文・本文の文字サイズとパールブルーの配色を確認する
+  1. 起動後、Pearl AuroraのRatatuiプレビューが表示される
+  2. ようこそ・基本設定・ディスク選択の3画面を移動できる
+  3. パールブルー、サファイア、アクアの光沢感を確認する
   4. ディスク選択画面にQEMUの40 GiB仮想ディスクが表示される
   5. ディスクを選択しても書き込みが行われない
-  6. マウスとキーボードの両方で操作できる
-  7. 画面が出ない場合は Ctrl+Alt+F2 でTTY2へ切り替え、Cageのログを確認できる
+  6. Qキーで終了するとrootシェルに戻る
 
-画面が出ない場合の診断:
-  ログインユーザー: nixos（パスワードなし）
-  systemctl status cage-tty1.service
-  journalctl -b -u cage-tty1.service --no-pager
-
-GUIが終了した後、従来のインストール処理を起動する場合は次を実行します。
+プレビュー終了後、従来のインストール処理を起動する場合は次を実行します。
   yohaku-install
 
-実際のインストールはまだGUIに接続していません。物理ディスクではテストしないでください。
+実際のインストールはまだプレビューに接続していません。物理ディスクではテストしないでください。
 QEMUの仮想ディスク:
   $disk
 
@@ -222,7 +171,7 @@ nix shell nixpkgs#qemu --command qemu-system-x86_64 \
   -smp 4 \
   -device qemu-xhci,id=xhci \
   -device usb-tablet,bus=xhci.0 \
-  -device virtio-gpu-pci \
+  -device virtio-vga \
   -display gtk \
   -vga none \
   -nic user,model=virtio-net-pci \
