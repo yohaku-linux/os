@@ -73,11 +73,13 @@ in
 
   services.cage = {
     enable = true;
-    user = "root";
+    user = "nixos";
     program = "${yohakuInstallerGui}/bin/yohaku-installer-gui";
     environment = {
       XKB_DEFAULT_LAYOUT = "jp";
       XKB_DEFAULT_MODEL = "jp106";
+      # Let Cage start even if the live environment reports no input devices.
+      WLR_LIBINPUT_NO_DEVICES = "1";
     };
   };
 
