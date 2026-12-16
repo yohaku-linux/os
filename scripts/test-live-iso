@@ -133,7 +133,11 @@ sans_serif_fonts="$(nix eval --json .#nixosConfigurations.yohaku-live.config.fon
 font_packages="$(nix eval --json .#nixosConfigurations.yohaku-live.config.fonts.packages)"
 
 [[ "$cage_enabled" == "true" ]] || { printf '失敗: Cageが有効になっていません。\n' >&2; exit 1; }
-[[ "$cage_user" == "root" ]] || { printf '失敗: Live GUIの実行ユーザーがrootではありません。\n' >&2; exit 1; }
+[[ "$cage_user" == "nixos" ]] || { printf '失敗: CageがLive ISO標準ユーザーnixosで起動する設定ではありません。\n' >&2; exit 1; }
+[[ "$installer_user_normal" == "true" ]] || { printf '失敗: Live ISO標準ユーザーnixosが通常ユーザーとして存在しません。\n' >&2; exit 1; }
+[[ "$niri_enabled" == "false" ]] || { printf '失敗: Live ISOに通常デスクトップ用Niriが読み込まれています。\n' >&2; exit 1; }
+[[ "$cage_input_override" == "1" ]] || { printf '失敗: Cageの入力デバイス待機回避が設定されていません。\n' >&2; exit 1; }
+[[ "$default_unit" == "graphical.target" ]] || { printf '失敗: Live ISOの起動先がgraphical.targetではありません。\n' >&2; exit 1; }
 [[ "$cage_program" == *"yohaku-installer-gui"* ]] || { printf '失敗: CageがGTK4インストーラーを起動する設定ではありません。\n' >&2; exit 1; }
 [[ "$ly_enabled" == "false" ]] || { printf '失敗: Live ISOでLyが無効になっていません。\n' >&2; exit 1; }
 [[ "$kmscon_enabled" == "false" ]] || { printf '失敗: GTK4用にKMSCONが無効になっていません。\n' >&2; exit 1; }
