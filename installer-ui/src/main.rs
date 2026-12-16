@@ -188,11 +188,13 @@ impl App {
             self.network_check = None;
             self.network_checking = false;
             self.network_connected = result.unwrap_or(false);
-            self.notice = Some(match result {
-                Some(true) => "インターネット接続を確認しました。".to_owned(),
-                Some(false) => "接続を確認できません。ネットワーク設定を確認してください。".to_owned(),
-                None => "ネットワークの確認に失敗しました。".to_owned(),
-            });
+            if self.screen == Screen::Network {
+                self.notice = Some(match result {
+                    Some(true) => "インターネット接続を確認しました。".to_owned(),
+                    Some(false) => "接続を確認できません。ネットワーク設定を確認してください。".to_owned(),
+                    None => "ネットワークの確認に失敗しました。".to_owned(),
+                });
+            }
         }
     }
 
