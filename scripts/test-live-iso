@@ -67,12 +67,16 @@ grep -Fq 'centered_area' installer-ui/src/main.rs || {
   printf '失敗: 画面幅に応じたカード配置がありません。\n' >&2
   exit 1
 }
-grep -Fq 'draw_gloss_panel' installer-ui/src/main.rs || {
-  printf '失敗: 立体感のあるパネル描画がありません。\n' >&2
+grep -Fq 'draw_section' installer-ui/src/main.rs || {
+  printf '失敗: 余白を使ったセクション描画がありません。\n' >&2
   exit 1
 }
-grep -Fq 'PANEL_SHADOW' installer-ui/src/main.rs || {
-  printf '失敗: パネルの影色がありません。\n' >&2
+grep -Fq 'BACKGROUND: Color::Rgb(255, 255, 255)' installer-ui/src/main.rs || {
+  printf '失敗: インストーラーの背景が白になっていません。\n' >&2
+  exit 1
+}
+if grep -Eq 'draw_gloss_panel|PANEL_SHADOW|PANEL_BORDER|draw_aurora_rule|draw_aurora_background' installer-ui/src/main.rs; then
+  printf '失敗: カードや影、装飾的な背景が残っています。\n' >&2
   exit 1
 }
 if grep -Eq 'draw_aurora_rule|draw_aurora_background' installer-ui/src/main.rs; then
@@ -237,7 +241,7 @@ cat <<EOF
 これからUEFIモードでLive ISOを起動します。
 
 確認すること:
-  1. 起動後、Pearl AuroraのRatatuiプレビューが表示される
+  1. 起動後、白を基調にしたRatatuiプレビューが表示される
   2. ようこそ・ネットワーク・タイムゾーン・アカウント・PC名・ディスク・最終確認の7画面を移動できる
   3. ネットワーク画面からnmtuiを開き、戻って接続を再確認できる
   4. ユーザー名・パスワード・PC名を入力して検証できる
