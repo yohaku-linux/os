@@ -66,17 +66,6 @@ impl Screen {
         }
     }
 
-    fn controls(self) -> &'static str {
-        match self {
-            Self::Welcome => "Enter 開始    Q 終了",
-            Self::Network => "N ネットワーク設定    R 接続を再確認    Enter 次へ    Esc 戻る",
-            Self::Timezone => "↑ ↓ 選択    Enter 決定    Esc 戻る",
-            Self::Account => "文字入力    Tab 項目移動    Enter 次へ    Esc 戻る",
-            Self::Hostname => "文字入力    Backspace 削除    Enter 次へ    Esc 戻る",
-            Self::Disk => "↑ ↓ 選択    R 再読み込み    Enter 決定    Esc 戻る",
-            Self::Summary => "Esc 設定に戻る    Enter 内容を確認",
-        }
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -563,26 +552,38 @@ fn draw(frame: &mut Frame<'_>, app: &App) {
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .margin(2)
-        .constraints([
-            Constraint::Length(2),
-            Constraint::Min(8),
-            Constraint::Length(2),
-        ])
+        .constraints([Constraint::Length(2), Constraint::Min(8)])
         .split(area);
 
     draw_header(frame, sections[0], app.screen);
 
-    match app.screen {
-        Screen::Welcome => draw_welcome(frame, sections[1]),
-        Screen::Network => draw_network(frame, sections[1], app),
-        Screen::Timezone => draw_timezones(frame, sections[1], app),
-        Screen::Account => draw_account(frame, sections[1], app),
-        Screen::Hostname => draw_hostname(frame, sections[1], app),
-        Screen::Disk => draw_disks(frame, sections[1], app),
-        Screen::Summary => draw_summary(frame, sections[1], app),
-    }
+    let content_area = if let Some(notice) = &app.notice {
+        let notice_sections = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(2), Constraint::Min(6)])
+            .split(sections[1]);
 
-    draw_controls(frame, sections[2], app);
+        frame.render_widget(
+            Paragraph::new(notice.as_str())
+                .style(Style::default().fg(Palette::ERROR))
+                .alignment(Alignment::Left)
+                .wrap(Wrap { trim: false }),
+            notice_sections[0],
+        );
+        notice_sections[1]
+    } else {
+        sections[1]
+    };
+
+    match app.screen {
+        Screen::Welcome => draw_welcome(frame, content_area),
+        Screen::Network => draw_network(frame, content_area, app),
+        Screen::Timezone => draw_timezones(frame, content_area, app),
+        Screen::Account => draw_account(frame, content_area, app),
+        Screen::Hostname => draw_hostname(frame, content_area, app),
+        Screen::Disk => draw_disks(frame, content_area, app),
+        Screen::Summary => draw_summary(frame, content_area, app),
+    }
 }
 
 fn draw_header(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
@@ -876,80 +877,42 @@ fn draw_account(frame: &mut Frame<'_>, area: Rect, app: &App) {
 
     let password_mask = "●".repeat(app.password.chars().count());
     let confirmation_mask = "●".repeat(app.password_confirmation.chars().count());
-    let fields = [
-        (
-            AccountField::Username,
-            "ユーザー名",
-            app.username.as_str(),
-        ),
-        (
-            AccountField::Password,
-            "パスワード",
-            password_mask.as_str(),
-        ),
-        (
-            AccountField::ConfirmPassword,
-            "パスワードの確認",
-            confirmation_mask.as_str(),
-        ),
-    ];
 
-    let items = fields
-        .iter()
-        .map(|(field, label, value)| {
-            let active = *field == app.account_field;
-            let value = if active {
-                format!("{value}▏")
-            } else {
-                (*value).to_owned()
-            };
-            ListItem::new(Line::from(vec![
-                Span::styled(
-                    format!("{label:<20}"),
-                    Style::default().fg(Palette::MUTED),
-                ),
-                Span::styled(
-                    if value.is_empty() {
-                        "入力してください".to_owned()
-                    } else {
-                        value
-                    },
-                    Style::default().fg(if active {
-                        Palette::SAPPHIRE
-                    } else {
-                        Palette::INK
-                    }),
-                ),
-            ]))
-        })
-        .collect::<Vec<_>>();
+    let fields = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3),
+            Constraint::Length(1),
+            Constraint::Length(3),
+            Constraint::Length(1),
+            Constraint::Length(3),
+            Constraint::Min(0),
+        ])
+        .split(columns[1]);
 
-    let mut state = ListState::default();
-    state.select(Some(app.account_field.index()));
-    let panel = Block::default()
-        .title("アカウント情報")
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Palette::PANEL_BORDER))
-        .style(Style::default().bg(Palette::PANEL_BACKGROUND))
-        .padding(Padding::horizontal(1));
-
-    frame.render_stateful_widget(
-        List::new(items)
-            .block(panel)
-            .style(
-                Style::default()
-                    .fg(Palette::INK)
-                    .bg(Palette::PANEL_BACKGROUND),
-            )
-            .highlight_style(
-                Style::default()
-                    .bg(Palette::SOFT_BLUE)
-                    .add_modifier(Modifier::BOLD),
-            )
-            .highlight_symbol("› "),
-        columns[1],
-        &mut state,
+    draw_input_field(
+        frame,
+        fields[0],
+        "ユーザー名",
+        &app.username,
+        "英小文字で入力",
+        app.account_field == AccountField::Username,
+    );
+    draw_input_field(
+        frame,
+        fields[2],
+        "パスワード",
+        &password_mask,
+        "パスワードを入力",
+        app.account_field == AccountField::Password,
+    );
+    draw_input_field(
+        frame,
+        fields[4],
+        "パスワードの確認",
+        &confirmation_mask,
+        "もう一度入力",
+        app.account_field == AccountField::ConfirmPassword,
     );
 }
 
@@ -965,35 +928,81 @@ fn draw_hostname(frame: &mut Frame<'_>, area: Rect, app: &App) {
         .direction(Direction::Horizontal)
         .constraints([
             Constraint::Min(0),
-            Constraint::Length(68),
+            Constraint::Length(72),
             Constraint::Min(0),
         ])
         .split(content);
 
-    let panel = Block::default()
-        .title("ホスト名")
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Palette::PANEL_BORDER))
-        .style(Style::default().bg(Palette::PANEL_BACKGROUND))
-        .padding(Padding::uniform(1));
+    let fields = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(3), Constraint::Length(2)])
+        .split(columns[1]);
+
+    draw_input_field(
+        frame,
+        fields[0],
+        "ホスト名",
+        &app.hostname,
+        "yohaku",
+        true,
+    );
 
     frame.render_widget(
-        Paragraph::new(vec![
-            Line::from(Span::styled(
-                format!("{}▏", app.hostname),
-                Style::default()
-                    .fg(Palette::SAPPHIRE)
-                    .add_modifier(Modifier::BOLD),
-            )),
-            Line::from(""),
-            Line::from(Span::styled(
-                "小文字英数字とハイフンを使用できます。",
-                Style::default().fg(Palette::MUTED),
-            )),
-        ])
-        .block(panel),
-        columns[1],
+        Paragraph::new("小文字英数字とハイフンを使用できます。")
+            .style(Style::default().fg(Palette::MUTED))
+            .alignment(Alignment::Left),
+        fields[1],
+    );
+}
+
+fn draw_input_field(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    label: &str,
+    value: &str,
+    placeholder: &str,
+    active: bool,
+) {
+    let border_color = if active {
+        Palette::SAPPHIRE
+    } else {
+        Palette::PANEL_BORDER
+    };
+    let text_style = if value.is_empty() {
+        Style::default().fg(Palette::MUTED)
+    } else {
+        Style::default().fg(if active {
+            Palette::SAPPHIRE
+        } else {
+            Palette::INK
+        })
+    };
+    let display = if value.is_empty() {
+        format!("{placeholder}{}", if active { "▏" } else { "" })
+    } else {
+        format!("{value}{}", if active { "▏" } else { "" })
+    };
+
+    let field = Block::default()
+        .title(Span::styled(
+            format!(" {label} "),
+            Style::default().fg(if active {
+                Palette::SAPPHIRE
+            } else {
+                Palette::MUTED
+            }),
+        ))
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(border_color))
+        .style(Style::default().bg(Palette::PANEL_BACKGROUND))
+        .padding(Padding::horizontal(2));
+
+    frame.render_widget(
+        Paragraph::new(display)
+            .style(text_style)
+            .block(field),
+        area,
     );
 }
 
