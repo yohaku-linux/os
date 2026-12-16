@@ -27,24 +27,36 @@ grep -Fq 'crossterm = ' installer-ui/Cargo.toml || {
 }
 for screen in Network Timezone Account Hostname Disk Summary; do
   grep -Fq "Screen::$screen" installer-ui/src/main.rs || {
-    printf '失敗: Ratatuiインストーラーに%s画面がありません。\\n' "$screen" >&2
+    printf '失敗: Ratatuiインストーラーに%s画面がありません。\n' "$screen" >&2
     exit 1
   }
 done
 grep -Fq '設定内容の確認' installer-ui/src/main.rs || {
-  printf '失敗: 最終確認画面がありません。\\n' >&2
+  printf '失敗: 最終確認画面がありません。\n' >&2
   exit 1
 }
 grep -Fq 'nmtui' installer-ui/src/main.rs || {
-  printf '失敗: TUIからネットワーク設定を開けません。\\n' >&2
+  printf '失敗: TUIからネットワーク設定を開けません。\n' >&2
   exit 1
 }
 grep -Fq 'valid_username' installer-ui/src/main.rs || {
-  printf '失敗: ユーザー名の入力検証がありません。\\n' >&2
+  printf '失敗: ユーザー名の入力検証がありません。\n' >&2
   exit 1
 }
 grep -Fq 'valid_hostname' installer-ui/src/main.rs || {
-  printf '失敗: PC名の入力検証がありません。\\n' >&2
+  printf '失敗: PC名の入力検証がありません。\n' >&2
+  exit 1
+}
+grep -Fq 'pkgs.curl' nixos/iso/installer.nix || {
+  printf '失敗: ネットワーク確認用curlがLive ISOに含まれていません。\n' >&2
+  exit 1
+}
+grep -Fq 'pkgs.networkmanager' nixos/iso/installer.nix || {
+  printf '失敗: nmtuiを提供するNetworkManagerがLive ISOに含まれていません。\n' >&2
+  exit 1
+}
+if grep -Eq 'Command::new\("(parted|mkfs|nixos-install)"\)' installer-ui/src/main.rs; then
+  printf '失敗: プレビューから直接ディスク変更やインストールを実行しないでください。\n' >&2
   exit 1
 }
 grep -Fq 'timedatectl' installer-ui/src/main.rs || {
