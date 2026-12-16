@@ -26,29 +26,88 @@ impl Palette {
     const SAPPHIRE: Color = Color::Rgb(35, 105, 207);
     const PANEL_BORDER: Color = Color::Rgb(190, 214, 240);
     const PANEL_BACKGROUND: Color = Color::Rgb(255, 255, 255);
+    const SUCCESS: Color = Color::Rgb(39, 133, 104);
+    const ERROR: Color = Color::Rgb(180, 83, 83);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Screen {
     Welcome,
-    Settings,
+    Network,
+    Timezone,
+    Account,
+    Hostname,
     Disk,
+    Summary,
 }
 
 impl Screen {
     fn number(self) -> usize {
         match self {
             Self::Welcome => 1,
-            Self::Settings => 2,
-            Self::Disk => 3,
+            Self::Network => 2,
+            Self::Timezone => 3,
+            Self::Account => 4,
+            Self::Hostname => 5,
+            Self::Disk => 6,
+            Self::Summary => 7,
         }
     }
 
-    fn stage_label(self) -> Option<&'static str> {
+    fn stage_label(self) -> &'static str {
         match self {
-            Self::Welcome => None,
-            Self::Settings => Some("タイムゾーン"),
-            Self::Disk => Some("ディスク選択"),
+            Self::Welcome => "ようこそ",
+            Self::Network => "ネットワーク",
+            Self::Timezone => "タイムゾーン",
+            Self::Account => "ユーザーアカウント",
+            Self::Hostname => "PCの名前",
+            Self::Disk => "インストール先",
+            Self::Summary => "設定内容の確認",
+        }
+    }
+
+    fn controls(self) -> &'static str {
+        match self {
+            Self::Welcome => "Enter 開始    Q 終了",
+            Self::Network => "N ネットワーク設定    R 接続を再確認    Enter 次へ    Esc 戻る",
+            Self::Timezone => "↑ ↓ 選択    Enter 決定    Esc 戻る",
+            Self::Account => "文字入力    Tab 項目移動    Enter 次へ    Esc 戻る",
+            Self::Hostname => "文字入力    Backspace 削除    Enter 次へ    Esc 戻る",
+            Self::Disk => "↑ ↓ 選択    R 再読み込み    Enter 決定    Esc 戻る",
+            Self::Summary => "Esc 設定に戻る    Enter 内容を確認",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AccountField {
+    Username,
+    Password,
+    ConfirmPassword,
+}
+
+impl AccountField {
+    fn index(self) -> usize {
+        match self {
+            Self::Username => 0,
+            Self::Password => 1,
+            Self::ConfirmPassword => 2,
+        }
+    }
+
+    fn next(self) -> Self {
+        match self {
+            Self::Username => Self::Password,
+            Self::Password => Self::ConfirmPassword,
+            Self::ConfirmPassword => Self::Username,
+        }
+    }
+
+    fn previous(self) -> Self {
+        match self {
+            Self::Username => Self::ConfirmPassword,
+            Self::Password => Self::Username,
+            Self::ConfirmPassword => Self::Password,
         }
     }
 }
@@ -66,52 +125,110 @@ impl Disk {
     }
 }
 
+enum AppAction {
+    None,
+    Quit,
+    OpenNetworkSettings,
+}
+
 struct App {
     screen: Screen,
     timezones: Vec<String>,
     timezone_index: usize,
+    selected_timezone: String,
+    account_field: AccountField,
+    username: String,
+    password: String,
+    password_confirmation: String,
+    hostname: String,
+    network_connected: bool,
     disk_index: usize,
     disks: Vec<Disk>,
     selected_disk: Option<String>,
+    notice: Option<String>,
 }
 
 impl App {
     fn new() -> Self {
+        let timezones = load_timezones();
+        let timezone_index = timezones
+            .iter()
+            .position(|timezone| timezone == "Asia/Tokyo")
+            .unwrap_or(0);
+
         Self {
             screen: Screen::Welcome,
-            timezones: load_timezones(),
-            timezone_index: 0,
+            timezones,
+            timezone_index,
+            selected_timezone: "Asia/Tokyo".to_owned(),
+            account_field: AccountField::Username,
+            username: String::new(),
+            password: String::new(),
+            password_confirmation: String::new(),
+            hostname: "yohaku".to_owned(),
+            network_connected: false,
             disk_index: 0,
             disks: load_disks(),
             selected_disk: None,
+            notice: None,
         }
     }
 
-    fn handle_key(&mut self, key: KeyEvent) -> bool {
+    fn refresh_network(&mut self) {
+        self.network_connected = check_network();
+        self.notice = Some(if self.network_connected {
+            "インターネット接続を確認しました。".to_owned()
+        } else {
+            "接続を確認できません。Nキーからネットワークを設定してください。".to_owned()
+        });
+    }
+
+    fn handle_key(&mut self, key: KeyEvent) -> AppAction {
         if key.kind != KeyEventKind::Press {
-            return true;
+            return AppAction::None;
         }
 
         if key.code == KeyCode::Char('c')
             && key.modifiers.contains(KeyModifiers::CONTROL)
         {
-            return false;
+            return AppAction::Quit;
         }
 
-        if self.screen != Screen::Settings
-            && matches!(key.code, KeyCode::Char('q' | 'Q'))
+        if self.screen == Screen::Welcome
+            && matches!(key.code, KeyCode::Char('q') | KeyCode::Char('Q'))
         {
-            return false;
+            return AppAction::Quit;
         }
+
+        self.notice = None;
 
         match self.screen {
             Screen::Welcome => match key.code {
-                KeyCode::Enter => self.screen = Screen::Settings,
-                KeyCode::Esc | KeyCode::Backspace => return false,
+                KeyCode::Enter => {
+                    self.screen = Screen::Network;
+                    self.refresh_network();
+                }
+                KeyCode::Esc => return AppAction::Quit,
                 _ => {}
             },
-            Screen::Settings => match key.code {
+            Screen::Network => match key.code {
                 KeyCode::Esc | KeyCode::Backspace => self.screen = Screen::Welcome,
+                KeyCode::Char('n') | KeyCode::Char('N') => {
+                    return AppAction::OpenNetworkSettings;
+                }
+                KeyCode::Char('r') | KeyCode::Char('R') => self.refresh_network(),
+                KeyCode::Enter => {
+                    if self.network_connected {
+                        self.screen = Screen::Timezone;
+                    } else {
+                        self.notice =
+                            Some("ネットワーク接続を確認してから次へ進んでください。".to_owned());
+                    }
+                }
+                _ => {}
+            },
+            Screen::Timezone => match key.code {
+                KeyCode::Esc | KeyCode::Backspace => self.screen = Screen::Network,
                 KeyCode::Up => {
                     self.timezone_index = self.timezone_index.saturating_sub(1);
                 }
@@ -122,37 +239,204 @@ impl App {
                     }
                 }
                 KeyCode::Enter => {
-                    if !self.timezones.is_empty() {
-                        self.screen = Screen::Disk;
+                    if let Some(timezone) = self.timezones.get(self.timezone_index) {
+                        self.selected_timezone = timezone.clone();
+                        self.screen = Screen::Account;
+                    } else {
+                        self.notice = Some("タイムゾーン一覧を読み込めませんでした。".to_owned());
                     }
                 }
                 _ => {}
             },
+            Screen::Account => match key.code {
+                KeyCode::Esc => self.screen = Screen::Timezone,
+                KeyCode::Tab | KeyCode::Down => {
+                    self.account_field = self.account_field.next();
+                }
+                KeyCode::BackTab | KeyCode::Up => {
+                    self.account_field = self.account_field.previous();
+                }
+                KeyCode::Backspace => self.remove_input_char(),
+                KeyCode::Enter => self.advance_account(),
+                KeyCode::Char(character)
+                    if !key
+                        .modifiers
+                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                {
+                    self.push_input_char(character);
+                }
+                _ => {}
+            },
+            Screen::Hostname => match key.code {
+                KeyCode::Esc => self.screen = Screen::Account,
+                KeyCode::Backspace => {
+                    self.hostname.pop();
+                }
+                KeyCode::Enter => {
+                    if valid_hostname(&self.hostname) {
+                        self.screen = Screen::Disk;
+                        self.disks = load_disks();
+                        self.disk_index = 0;
+                    } else {
+                        self.notice = Some(
+                            "PC名は小文字英数字で始まり、英小文字・数字・ハイフンを使用できます。"
+                                .to_owned(),
+                        );
+                    }
+                }
+                KeyCode::Char(character)
+                    if !key
+                        .modifiers
+                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                {
+                    self.hostname.push(character);
+                }
+                _ => {}
+            },
             Screen::Disk => match key.code {
-                KeyCode::Esc | KeyCode::Backspace => self.screen = Screen::Settings,
-                KeyCode::Up => self.disk_index = self.disk_index.saturating_sub(1),
+                KeyCode::Esc | KeyCode::Backspace => self.screen = Screen::Hostname,
+                KeyCode::Up => {
+                    self.disk_index = self.disk_index.saturating_sub(1);
+                }
                 KeyCode::Down => {
                     if !self.disks.is_empty() {
                         self.disk_index = (self.disk_index + 1).min(self.disks.len() - 1);
                     }
                 }
-                KeyCode::Enter => {
-                    self.selected_disk = self
-                        .disks
-                        .get(self.disk_index)
-                        .map(|disk| disk.path.clone());
-                }
-                KeyCode::Char('r' | 'R') => {
+                KeyCode::Char('r') | KeyCode::Char('R') => {
                     self.disks = load_disks();
                     self.disk_index = 0;
                     self.selected_disk = None;
+                    self.notice = Some("ディスク一覧を更新しました。".to_owned());
+                }
+                KeyCode::Enter => {
+                    if let Some(disk) = self.disks.get(self.disk_index) {
+                        self.selected_disk = Some(disk.path.clone());
+                        self.screen = Screen::Summary;
+                    } else {
+                        self.notice = Some("インストール先にできるディスクがありません。".to_owned());
+                    }
+                }
+                _ => {}
+            },
+            Screen::Summary => match key.code {
+                KeyCode::Esc | KeyCode::Backspace => self.screen = Screen::Disk,
+                KeyCode::Enter => {
+                    self.notice = Some(
+                        "設定内容を確認しました。ディスクへの書き込み処理はまだ接続されていません。"
+                            .to_owned(),
+                    );
                 }
                 _ => {}
             },
         }
 
-        true
+        AppAction::None
     }
+
+    fn advance_account(&mut self) {
+        match self.account_field {
+            AccountField::Username => {
+                if valid_username(&self.username) {
+                    self.account_field = AccountField::Password;
+                } else {
+                    self.notice = Some(
+                        "ユーザー名は小文字英字または _ で始め、英小文字・数字・_・- を使用してください。"
+                            .to_owned(),
+                    );
+                }
+            }
+            AccountField::Password => {
+                if valid_password(&self.password) {
+                    self.account_field = AccountField::ConfirmPassword;
+                } else {
+                    self.notice =
+                        Some("パスワードを入力してください。コロン（:）は使用できません。".to_owned());
+                }
+            }
+            AccountField::ConfirmPassword => {
+                if self.password == self.password_confirmation {
+                    self.screen = Screen::Hostname;
+                } else {
+                    self.notice = Some("パスワードが一致しません。もう一度入力してください。".to_owned());
+                    self.password_confirmation.clear();
+                }
+            }
+        }
+    }
+
+    fn push_input_char(&mut self, character: char) {
+        match self.account_field {
+            AccountField::Username => self.username.push(character),
+            AccountField::Password => self.password.push(character),
+            AccountField::ConfirmPassword => self.password_confirmation.push(character),
+        }
+    }
+
+    fn remove_input_char(&mut self) {
+        match self.account_field {
+            AccountField::Username => {
+                self.username.pop();
+            }
+            AccountField::Password => {
+                self.password.pop();
+            }
+            AccountField::ConfirmPassword => {
+                self.password_confirmation.pop();
+            }
+        }
+    }
+}
+
+fn check_network() -> bool {
+    Command::new("curl")
+        .args([
+            "--head",
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--max-time",
+            "5",
+            "https://github.com/NixOS/nixpkgs",
+        ])
+        .output()
+        .is_ok_and(|output| output.status.success())
+}
+
+fn open_network_settings(
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    app: &mut App,
+) -> io::Result<()> {
+    disable_raw_mode()?;
+    execute!(
+        terminal.backend_mut(),
+        LeaveAlternateScreen,
+        crossterm::cursor::Show
+    )?;
+
+    let result = Command::new("nmtui").status();
+
+    execute!(
+        terminal.backend_mut(),
+        EnterAlternateScreen,
+        crossterm::cursor::Hide
+    )?;
+    enable_raw_mode()?;
+    terminal.clear()?;
+
+    match result {
+        Ok(status) if status.success() => app.refresh_network(),
+        Ok(_) => {
+            app.network_connected = check_network();
+            app.notice = Some("ネットワーク設定を終了しました。".to_owned());
+        }
+        Err(error) => {
+            app.network_connected = check_network();
+            app.notice = Some(format!("ネットワーク設定を起動できませんでした: {error}"));
+        }
+    }
+
+    Ok(())
 }
 
 fn parse_timezones(output: &str) -> Vec<String> {
@@ -189,6 +473,39 @@ fn load_timezones() -> Vec<String> {
     prioritize_timezones(parse_timezones(&String::from_utf8_lossy(&output.stdout)))
 }
 
+fn valid_username(value: &str) -> bool {
+    let mut characters = value.bytes();
+    let Some(first) = characters.next() else {
+        return false;
+    };
+
+    (first.is_ascii_lowercase() || first == b'_')
+        && characters.all(|character| {
+            character.is_ascii_lowercase()
+                || character.is_ascii_digit()
+                || character == b'_'
+                || character == b'-'
+        })
+}
+
+fn valid_password(value: &str) -> bool {
+    !value.is_empty() && !value.contains(':')
+}
+
+fn valid_hostname(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.is_empty() || bytes.len() > 63 {
+        return false;
+    }
+
+    bytes[0].is_ascii_lowercase()
+        || bytes[0].is_ascii_digit()
+        && bytes[bytes.len() - 1].is_ascii_alphanumeric()
+        && bytes
+            .iter()
+            .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || *character == b'-')
+}
+
 struct TerminalGuard;
 
 impl Drop for TerminalGuard {
@@ -200,7 +517,11 @@ impl Drop for TerminalGuard {
 
 fn main() -> io::Result<()> {
     enable_raw_mode()?;
-    execute!(io::stdout(), EnterAlternateScreen, crossterm::cursor::Hide)?;
+    execute!(
+        io::stdout(),
+        EnterAlternateScreen,
+        crossterm::cursor::Hide
+    )?;
     let _guard = TerminalGuard;
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     let mut app = App::new();
@@ -208,8 +529,12 @@ fn main() -> io::Result<()> {
     loop {
         terminal.draw(|frame| draw(frame, &app))?;
         if let Event::Key(key) = event::read()? {
-            if !app.handle_key(key) {
-                break;
+            match app.handle_key(key) {
+                AppAction::None => {}
+                AppAction::Quit => break,
+                AppAction::OpenNetworkSettings => {
+                    open_network_settings(&mut terminal, &mut app)?;
+                }
             }
         }
     }
@@ -224,7 +549,7 @@ fn draw(frame: &mut Frame<'_>, app: &App) {
         area,
     );
 
-    if area.width < 60 || area.height < 17 {
+    if area.width < 60 || area.height < 18 {
         frame.render_widget(
             Paragraph::new("画面を広げてください  /  推奨サイズ 80 x 24 以上")
                 .style(Style::default().fg(Palette::INK).bg(Palette::BACKGROUND))
@@ -237,16 +562,26 @@ fn draw(frame: &mut Frame<'_>, app: &App) {
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .margin(2)
-        .constraints([Constraint::Length(2), Constraint::Min(10)])
+        .constraints([
+            Constraint::Length(2),
+            Constraint::Min(8),
+            Constraint::Length(2),
+        ])
         .split(area);
 
     draw_header(frame, sections[0], app.screen);
 
     match app.screen {
         Screen::Welcome => draw_welcome(frame, sections[1]),
-        Screen::Settings => draw_settings(frame, sections[1], app),
+        Screen::Network => draw_network(frame, sections[1], app),
+        Screen::Timezone => draw_timezones(frame, sections[1], app),
+        Screen::Account => draw_account(frame, sections[1], app),
+        Screen::Hostname => draw_hostname(frame, sections[1], app),
         Screen::Disk => draw_disks(frame, sections[1], app),
+        Screen::Summary => draw_summary(frame, sections[1], app),
     }
+
+    draw_controls(frame, sections[2], app);
 }
 
 fn draw_header(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
@@ -257,25 +592,60 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
 
     frame.render_widget(
         Paragraph::new(Line::from(vec![
-            Span::styled("YOHAKU", Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD)),
-            Span::styled("  LINUX", Style::default().fg(Palette::SAPPHIRE).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "YOHAKU",
+                Style::default()
+                    .fg(Palette::INK)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                "  LINUX",
+                Style::default()
+                    .fg(Palette::SAPPHIRE)
+                    .add_modifier(Modifier::BOLD),
+            ),
         ])),
         columns[0],
     );
 
-    if let Some(label) = screen.stage_label() {
-        frame.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::styled(
-                    format!("{:02} / 03", screen.number()),
-                    Style::default().fg(Palette::SAPPHIRE).add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(format!("  {label}"), Style::default().fg(Palette::MUTED)),
-            ]))
+    let stage = if screen == Screen::Welcome {
+        "LIVE INSTALLER".to_owned()
+    } else {
+        format!("{:02} / 07  {}", screen.number(), screen.stage_label())
+    };
+    frame.render_widget(
+        Paragraph::new(stage)
+            .style(Style::default().fg(Palette::MUTED))
             .alignment(Alignment::Right),
-            columns[1],
-        );
-    }
+        columns[1],
+    );
+}
+
+fn draw_controls(frame: &mut Frame<'_>, area: Rect, app: &App) {
+    let lines = if let Some(notice) = &app.notice {
+        vec![
+            Line::from(Span::styled(
+                notice.clone(),
+                Style::default().fg(Palette::ERROR),
+            )),
+            Line::from(Span::styled(
+                app.screen.controls(),
+                Style::default().fg(Palette::MUTED),
+            )),
+        ]
+    } else {
+        vec![
+            Line::from(Span::styled(
+                app.screen.controls(),
+                Style::default().fg(Palette::MUTED),
+            )),
+        ]
+    };
+
+    frame.render_widget(
+        Paragraph::new(lines).alignment(Alignment::Center),
+        area,
+    );
 }
 
 fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
@@ -293,7 +663,11 @@ fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
 
     frame.render_widget(
         Paragraph::new("余白から、はじめよう。")
-            .style(Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD))
+            .style(
+                Style::default()
+                    .fg(Palette::INK)
+                    .add_modifier(Modifier::BOLD),
+            )
             .alignment(Alignment::Center),
         sections[1],
     );
@@ -303,7 +677,15 @@ fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
             .alignment(Alignment::Center),
         sections[2],
     );
-
+    frame.render_widget(
+        Paragraph::new(
+            "ネットワーク、地域、アカウント、PC名、インストール先を順番に設定します。",
+        )
+        .style(Style::default().fg(Palette::MUTED))
+        .alignment(Alignment::Center)
+        .wrap(Wrap { trim: false }),
+        sections[3],
+    );
     frame.render_widget(
         Paragraph::new("PRESS ENTER TO BEGIN")
             .style(Style::default().fg(Color::Rgb(126, 145, 164)))
@@ -312,7 +694,12 @@ fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
     );
 }
 
-fn draw_page_heading(frame: &mut Frame<'_>, area: Rect, title: &str, description: &str) -> Rect {
+fn draw_page_heading(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    title: &str,
+    description: &str,
+) -> Rect {
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -325,7 +712,11 @@ fn draw_page_heading(frame: &mut Frame<'_>, area: Rect, title: &str, description
 
     frame.render_widget(
         Paragraph::new(title)
-            .style(Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD)),
+            .style(
+                Style::default()
+                    .fg(Palette::INK)
+                    .add_modifier(Modifier::BOLD),
+            ),
         sections[0],
     );
     frame.render_widget(
@@ -338,21 +729,96 @@ fn draw_page_heading(frame: &mut Frame<'_>, area: Rect, title: &str, description
     sections[3]
 }
 
-fn draw_settings(frame: &mut Frame<'_>, area: Rect, app: &App) {
+fn draw_network(frame: &mut Frame<'_>, area: Rect, app: &App) {
+    let content = draw_page_heading(
+        frame,
+        area,
+        "ネットワーク",
+        "Yohaku Linuxのインストールにはインターネット接続が必要です。",
+    );
+
+    let columns = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Min(0),
+            Constraint::Length(68),
+            Constraint::Min(0),
+        ])
+        .split(content);
+
+    let (status, status_color, description) = if app.network_connected {
+        (
+            "接続を確認しました",
+            Palette::SUCCESS,
+            "インターネットに接続できています。次へ進めます。",
+        )
+    } else {
+        (
+            "接続を確認できません",
+            Palette::ERROR,
+            "Wi-Fiまたは有線LANを設定してください。Nキーでネットワーク設定を開けます。",
+        )
+    };
+
+    let panel = Block::default()
+        .title("接続状態")
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(Palette::PANEL_BORDER))
+        .style(Style::default().bg(Palette::PANEL_BACKGROUND))
+        .padding(Padding::uniform(1));
+
+    frame.render_widget(
+        Paragraph::new(vec![
+            Line::from(Span::styled(
+                status,
+                Style::default()
+                    .fg(status_color)
+                    .add_modifier(Modifier::BOLD),
+            )),
+            Line::from(""),
+            Line::from(Span::styled(
+                description,
+                Style::default().fg(Palette::MUTED),
+            )),
+            Line::from(""),
+            Line::from(Span::styled(
+                "ネットワーク設定を開いた後は、Rキーで接続を確認してください。",
+                Style::default().fg(Palette::MUTED),
+            )),
+        ])
+        .block(panel)
+        .wrap(Wrap { trim: false }),
+        columns[1],
+    );
+}
+
+fn draw_timezones(frame: &mut Frame<'_>, area: Rect, app: &App) {
+    let content = draw_page_heading(
+        frame,
+        area,
+        "タイムゾーン",
+        "このPCで使用する地域と時刻を設定します。日本で使用する場合は Asia/Tokyo を選択してください。",
+    );
+
     if app.timezones.is_empty() {
         frame.render_widget(
             Paragraph::new("タイムゾーン一覧を読み込めませんでした。")
-                .style(Style::default().fg(Palette::MUTED))
+                .style(Style::default().fg(Palette::ERROR))
                 .alignment(Alignment::Center),
-            area,
+            content,
         );
         return;
     }
 
     let columns = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Min(0), Constraint::Length(52), Constraint::Min(0)])
-        .split(area);
+        .constraints([
+            Constraint::Min(0),
+            Constraint::Length(52),
+            Constraint::Min(0),
+        ])
+        .split(content);
 
     let items = app
         .timezones
@@ -363,6 +829,7 @@ fn draw_settings(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let mut state = ListState::default();
     state.select(Some(app.timezone_index.min(app.timezones.len() - 1)));
     let panel = Block::default()
+        .title("地域を選択")
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(Palette::PANEL_BORDER))
@@ -372,7 +839,11 @@ fn draw_settings(frame: &mut Frame<'_>, area: Rect, app: &App) {
     frame.render_stateful_widget(
         List::new(items)
             .block(panel)
-            .style(Style::default().fg(Palette::INK).bg(Palette::PANEL_BACKGROUND))
+            .style(
+                Style::default()
+                    .fg(Palette::INK)
+                    .bg(Palette::PANEL_BACKGROUND),
+            )
             .highlight_style(
                 Style::default()
                     .fg(Palette::SAPPHIRE)
@@ -382,6 +853,146 @@ fn draw_settings(frame: &mut Frame<'_>, area: Rect, app: &App) {
             .highlight_symbol("  › "),
         columns[1],
         &mut state,
+    );
+}
+
+fn draw_account(frame: &mut Frame<'_>, area: Rect, app: &App) {
+    let content = draw_page_heading(
+        frame,
+        area,
+        "ユーザーアカウント",
+        "ログインに使用するユーザー名とパスワードを設定します。",
+    );
+
+    let columns = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Min(0),
+            Constraint::Length(72),
+            Constraint::Min(0),
+        ])
+        .split(content);
+
+    let password_mask = "●".repeat(app.password.chars().count());
+    let confirmation_mask = "●".repeat(app.password_confirmation.chars().count());
+    let fields = [
+        (
+            AccountField::Username,
+            "ユーザー名",
+            app.username.as_str(),
+        ),
+        (
+            AccountField::Password,
+            "パスワード",
+            password_mask.as_str(),
+        ),
+        (
+            AccountField::ConfirmPassword,
+            "パスワードの確認",
+            confirmation_mask.as_str(),
+        ),
+    ];
+
+    let items = fields
+        .iter()
+        .map(|(field, label, value)| {
+            let active = *field == app.account_field;
+            let value = if active {
+                format!("{value}▏")
+            } else {
+                (*value).to_owned()
+            };
+            ListItem::new(Line::from(vec![
+                Span::styled(
+                    format!("{label:<20}"),
+                    Style::default().fg(Palette::MUTED),
+                ),
+                Span::styled(
+                    if value.is_empty() {
+                        "入力してください".to_owned()
+                    } else {
+                        value
+                    },
+                    Style::default().fg(if active {
+                        Palette::SAPPHIRE
+                    } else {
+                        Palette::INK
+                    }),
+                ),
+            ]))
+        })
+        .collect::<Vec<_>>();
+
+    let mut state = ListState::default();
+    state.select(Some(app.account_field.index()));
+    let panel = Block::default()
+        .title("アカウント情報")
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(Palette::PANEL_BORDER))
+        .style(Style::default().bg(Palette::PANEL_BACKGROUND))
+        .padding(Padding::horizontal(1));
+
+    frame.render_stateful_widget(
+        List::new(items)
+            .block(panel)
+            .style(
+                Style::default()
+                    .fg(Palette::INK)
+                    .bg(Palette::PANEL_BACKGROUND),
+            )
+            .highlight_style(
+                Style::default()
+                    .bg(Palette::SOFT_BLUE)
+                    .add_modifier(Modifier::BOLD),
+            )
+            .highlight_symbol("› "),
+        columns[1],
+        &mut state,
+    );
+}
+
+fn draw_hostname(frame: &mut Frame<'_>, area: Rect, app: &App) {
+    let content = draw_page_heading(
+        frame,
+        area,
+        "PCの名前",
+        "ネットワーク上でこのPCを識別する名前を設定します。",
+    );
+
+    let columns = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Min(0),
+            Constraint::Length(68),
+            Constraint::Min(0),
+        ])
+        .split(content);
+
+    let panel = Block::default()
+        .title("ホスト名")
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(Palette::PANEL_BORDER))
+        .style(Style::default().bg(Palette::PANEL_BACKGROUND))
+        .padding(Padding::uniform(1));
+
+    frame.render_widget(
+        Paragraph::new(vec![
+            Line::from(Span::styled(
+                format!("{}▏", app.hostname),
+                Style::default()
+                    .fg(Palette::SAPPHIRE)
+                    .add_modifier(Modifier::BOLD),
+            )),
+            Line::from(""),
+            Line::from(Span::styled(
+                "小文字英数字とハイフンを使用できます。",
+                Style::default().fg(Palette::MUTED),
+            )),
+        ])
+        .block(panel),
+        columns[1],
     );
 }
 
@@ -404,15 +1015,22 @@ fn draw_disks(frame: &mut Frame<'_>, area: Rect, app: &App) {
 
     frame.render_widget(
         Paragraph::new("デバイス                    容量        モデル")
-            .style(Style::default().fg(Palette::MUTED).bg(Palette::SOFT_BLUE)),
+            .style(
+                Style::default()
+                    .fg(Palette::MUTED)
+                    .bg(Palette::SOFT_BLUE),
+            ),
         sections[0],
     );
 
     if app.disks.is_empty() {
         frame.render_widget(
-            Paragraph::new("インストールに使用できるディスクが見つかりません。")
-                .style(Style::default().fg(Palette::MUTED))
-                .alignment(Alignment::Center),
+            Paragraph::new(vec![
+                Line::from("インストールに使用できるディスクが見つかりません。"),
+                Line::from("20 GiB以上の内蔵ディスクを接続してから、Rキーで更新してください。"),
+            ])
+            .style(Style::default().fg(Palette::MUTED))
+            .alignment(Alignment::Center),
             sections[1],
         );
     } else {
@@ -423,14 +1041,20 @@ fn draw_disks(frame: &mut Frame<'_>, area: Rect, app: &App) {
                 ListItem::new(Line::from(vec![
                     Span::styled(
                         format!("{:<20}", disk.path),
-                        Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD),
+                        Style::default()
+                            .fg(Palette::INK)
+                            .add_modifier(Modifier::BOLD),
                     ),
                     Span::styled(
                         format!("{:>10}    ", disk.size_label()),
                         Style::default().fg(Palette::SAPPHIRE),
                     ),
                     Span::styled(
-                        if disk.model.is_empty() { "モデル名なし" } else { &disk.model },
+                        if disk.model.is_empty() {
+                            "モデル名なし"
+                        } else {
+                            &disk.model
+                        },
                         Style::default().fg(Palette::MUTED),
                     ),
                 ]))
@@ -447,21 +1071,79 @@ fn draw_disks(frame: &mut Frame<'_>, area: Rect, app: &App) {
                         .bg(Palette::SOFT_BLUE)
                         .add_modifier(Modifier::BOLD),
                 )
-                .highlight_symbol("  > "),
+                .highlight_symbol("  › "),
             sections[1],
             &mut state,
         );
     }
 
-    let selection = app
-        .selected_disk
-        .as_deref()
-        .map(|disk| format!("選択中  {disk}"))
-        .unwrap_or_else(|| "インストール先を選択してください。".to_owned());
     frame.render_widget(
-        Paragraph::new(selection)
-            .style(Style::default().fg(Palette::SAPPHIRE).add_modifier(Modifier::BOLD)),
+        Paragraph::new("USB接続・リムーバブルディスクと20 GiB未満のディスクは候補から除外しています。")
+            .style(Style::default().fg(Palette::MUTED))
+            .wrap(Wrap { trim: false }),
         sections[2],
+    );
+}
+
+fn draw_summary(frame: &mut Frame<'_>, area: Rect, app: &App) {
+    let content = draw_page_heading(
+        frame,
+        area,
+        "設定内容の確認",
+        "インストールを始める前に、設定内容を確認してください。",
+    );
+
+    let columns = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Min(0),
+            Constraint::Length(76),
+            Constraint::Min(0),
+        ])
+        .split(content);
+
+    let disk = app.selected_disk.as_deref().unwrap_or("未選択");
+    let rows = vec![
+        Line::from(vec![
+            Span::styled("タイムゾーン       ", Style::default().fg(Palette::MUTED)),
+            Span::styled(&app.selected_timezone, Style::default().fg(Palette::INK)),
+        ]),
+        Line::from(vec![
+            Span::styled("ユーザー名         ", Style::default().fg(Palette::MUTED)),
+            Span::styled(&app.username, Style::default().fg(Palette::INK)),
+        ]),
+        Line::from(vec![
+            Span::styled("PCの名前           ", Style::default().fg(Palette::MUTED)),
+            Span::styled(&app.hostname, Style::default().fg(Palette::INK)),
+        ]),
+        Line::from(vec![
+            Span::styled("インストール先     ", Style::default().fg(Palette::MUTED)),
+            Span::styled(disk, Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD)),
+        ]),
+        Line::from(""),
+        Line::from(Span::styled(
+            "選択したディスクの内容は、実際のインストール時に消去されます。",
+            Style::default().fg(Palette::ERROR).add_modifier(Modifier::BOLD),
+        )),
+        Line::from(Span::styled(
+            "現在は画面と入力の確認段階です。ディスクへの書き込みは行いません。",
+            Style::default().fg(Palette::MUTED),
+        )),
+    ];
+
+    let panel = Block::default()
+        .title("インストール設定")
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(Palette::PANEL_BORDER))
+        .style(Style::default().bg(Palette::PANEL_BACKGROUND))
+        .padding(Padding::uniform(1));
+
+    frame.render_widget(
+        Paragraph::new(rows)
+            .block(panel)
+            .wrap(Wrap { trim: false }),
+        columns[1],
     );
 }
 
@@ -573,7 +1255,10 @@ fn format_size(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_size, parse_lsblk_pairs, parse_timezones, prioritize_timezones};
+    use super::{
+        format_size, parse_lsblk_pairs, parse_timezones, prioritize_timezones, valid_hostname,
+        valid_password, valid_username,
+    };
 
     #[test]
     fn parses_quoted_values_with_spaces() {
@@ -624,6 +1309,33 @@ mod tests {
                 "Europe/Paris",
             ]
         );
+    }
+
+    #[test]
+    fn validates_usernames() {
+        assert!(valid_username("user_1"));
+        assert!(valid_username("_system"));
+        assert!(!valid_username(""));
+        assert!(!valid_username("User"));
+        assert!(!valid_username("bad name"));
+    }
+
+    #[test]
+    fn validates_passwords_without_printing_them() {
+        assert!(valid_password("correct-horse"));
+        assert!(!valid_password(""));
+        assert!(!valid_password("bad:password"));
+    }
+
+    #[test]
+    fn validates_hostnames() {
+        assert!(valid_hostname("yohaku"));
+        assert!(valid_hostname("yohaku-01"));
+        assert!(!valid_hostname(""));
+        assert!(!valid_hostname("-yohaku"));
+        assert!(!valid_hostname("yohaku-"));
+        assert!(!valid_hostname("Yohaku"));
+        assert!(!valid_hostname("a".repeat(64).as_str()));
     }
 
     #[test]
