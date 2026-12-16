@@ -75,11 +75,24 @@ in
     enable = true;
     user = "nixos";
     program = "${yohakuInstallerGui}/bin/yohaku-installer-gui";
+
+    # Keep the installer recoverable and observable when the display fails.
+    extraArguments = [
+      "-D" # Send Cage/wlroots diagnostics to the system journal.
+      "-s" # Permit Ctrl+Alt+Fn virtual-terminal switching.
+    ];
+
     environment = {
       XKB_DEFAULT_LAYOUT = "jp";
       XKB_DEFAULT_MODEL = "jp106";
-      # Let Cage start even if the live environment reports no input devices.
+
+      # Do not fail when a VM or unusual device exposes no input devices.
       WLR_LIBINPUT_NO_DEVICES = "1";
+
+      # Prefer predictable software rendering in the lightweight installer.
+      WLR_RENDERER = "pixman";
+      WLR_NO_HARDWARE_CURSORS = "1";
+      GSK_RENDERER = "cairo";
     };
   };
 
