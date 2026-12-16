@@ -94,15 +94,19 @@ grep -Fq -- '"--bytes"' installer-ui/src/main.rs || {
   exit 1
 }
 qemu_command="$(sed -n '/^nix shell nixpkgs#qemu --command qemu-system-x86_64 /,$p' scripts/test-live-iso)"
-grep -Fq -- '-device virtio-vga' <<<"$qemu_command" || {
-  printf '失敗: QEMUで標準のvirtio-vgaデバイスを使用していません。\n' >&2
+grep -Fq -- '-device virtio-gpu-pci' <<<"$qemu_command" || {
+  printf '失敗: Cage向けのvirtio-gpu-pciデバイスを使用していません。\n' >&2
+  exit 1
+}
+grep -Fq -- '-vga none' <<<"$qemu_command" || {
+  printf '失敗: QEMUの標準VGAデバイスが無効になっていません。\n' >&2
   exit 1
 }
 grep -Fq -- '-display gtk' <<<"$qemu_command" || {
   printf '失敗: QEMUで標準のGTK表示を使用していません。\n' >&2
   exit 1
 }
-if grep -Eq -- 'virtio-vga,xres=|zoom-to-fit=' <<<"$qemu_command"; then
+if grep -Eq -- 'virtio-gpu-pci,xres=|zoom-to-fit=' <<<"$qemu_command"; then
   printf '失敗: QEMU画面の解像度または拡大率が固定されています。\n' >&2
   exit 1
 fi
@@ -196,7 +200,7 @@ nix shell nixpkgs#qemu --command qemu-system-x86_64 \
   -smp 4 \
   -device qemu-xhci,id=xhci \
   -device usb-tablet,bus=xhci.0 \
-  -device virtio-vga \
+  -device virtio-gpu-pci \
   -display gtk \
   -vga none \
   -nic user,model=virtio-net-pci \
