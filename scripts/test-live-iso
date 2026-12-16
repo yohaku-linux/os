@@ -63,6 +63,22 @@ grep -Fq 'draw_input_field' installer-ui/src/main.rs || {
   printf '失敗: 統一された入力フィールドがありません。\n' >&2
   exit 1
 }
+grep -Fq 'draw_aurora_background' installer-ui/src/main.rs || {
+  printf '失敗: 背景のオーロラグラデーションがありません。\n' >&2
+  exit 1
+}
+grep -Fq 'draw_aurora_rule' installer-ui/src/main.rs || {
+  printf '失敗: ハイライトラインがありません。\n' >&2
+  exit 1
+}
+grep -Fq 'draw_gloss_panel' installer-ui/src/main.rs || {
+  printf '失敗: 立体感のあるパネル描画がありません。\n' >&2
+  exit 1
+}
+grep -Fq 'PANEL_SHADOW' installer-ui/src/main.rs || {
+  printf '失敗: パネルの影色がありません。\n' >&2
+  exit 1
+}
 if grep -Eq 'draw_controls|fn controls\(self\)' installer-ui/src/main.rs; then
   printf '失敗: 画面下部のキー操作案内が残っています。\n' >&2
   exit 1
