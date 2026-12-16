@@ -1,138 +1,576 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-fail() {
-  printf 'エラー: %s\n' "$*" >&2
-  exit 1
+export LANG="${LANG:-ja_JP.UTF-8}"
+export LC_ALL="${LC_ALL:-ja_JP.UTF-8}"
+export COLORTERM="${COLORTERM:-truecolor}"
+
+readonly BRAND="YOHAKU LINUX"
+readonly ACCENT="#356FC5"
+readonly TEXT="#243247"
+readonly MUTED="#718096"
+readonly PALE="#A0AEC0"
+readonly ERROR="#B45353"
+readonly BACKGROUND="#F7F9FC"
+
+INSTALL_DISK=""
+INSTALL_TIMEZONE="Asia/Tokyo"
+INSTALL_USERNAME=""
+INSTALL_HOSTNAME="yohaku"
+INSTALL_PASSWORD=""
+
+cleanup() {
+  unset INSTALL_PASSWORD
+  if [[ -t 1 ]]; then
+    printf '\033[0m'
+  fi
+}
+trap cleanup EXIT
+
+set_terminal_theme() {
+  if [[ -t 1 ]]; then
+    printf '\033[0m\033[2J\033[H'
+  fi
+
+  # Keep Gum controls consistent with the light Yohaku palette.
+  export GUM_CHOOSE_SHOW_HELP=false
+  export GUM_CHOOSE_CURSOR_FOREGROUND="$ACCENT"
+  export GUM_CHOOSE_HEADER_FOREGROUND="$MUTED"
+  export GUM_CHOOSE_HEADER_BACKGROUND="$BACKGROUND"
+  export GUM_CHOOSE_ITEM_FOREGROUND="$TEXT"
+  export GUM_CHOOSE_ITEM_BACKGROUND="$BACKGROUND"
+  export GUM_CHOOSE_SELECTED_FOREGROUND="$ACCENT"
+  export GUM_CHOOSE_SELECTED_BACKGROUND="#EAF1FB"
+
+  export GUM_INPUT_SHOW_HELP=false
+  export GUM_INPUT_CURSOR_FOREGROUND="$ACCENT"
+  export GUM_INPUT_PROMPT_FOREGROUND="$ACCENT"
+  export GUM_INPUT_PLACEHOLDER_FOREGROUND="$PALE"
+  export GUM_INPUT_PROMPT_BACKGROUND="$BACKGROUND"
+  export GUM_INPUT_PLACEHOLDER_BACKGROUND="$BACKGROUND"
+
+  export GUM_CONFIRM_SHOW_HELP=false
+  export GUM_CONFIRM_PROMPT_FOREGROUND="$TEXT"
+  export GUM_CONFIRM_PROMPT_BACKGROUND="$BACKGROUND"
+  export GUM_CONFIRM_SELECTED_FOREGROUND="#FFFFFF"
+  export GUM_CONFIRM_SELECTED_BACKGROUND="$ACCENT"
+  export GUM_CONFIRM_UNSELECTED_FOREGROUND="$TEXT"
+  export GUM_CONFIRM_UNSELECTED_BACKGROUND="$BACKGROUND"
+
+  export GUM_SPIN_SPINNER_FOREGROUND="$ACCENT"
+  export GUM_SPIN_TITLE_FOREGROUND="$TEXT"
 }
 
-if [[ ${EUID} -ne 0 ]]; then
-  command -v sudo >/dev/null 2>&1 || fail 'sudo が必要です。'
-  exec sudo -- "$0" "$@"
-fi
+clear_screen() {
+  printf '\033[0m\033[2J\033[H'
+}
 
-[[ -d /sys/firmware/efi ]] || fail 'Yohaku LinuxのインストールにはUEFI起動が必要です。Live ISOをUEFIモードで起動し直してください。'
-command -v nixos-install >/dev/null 2>&1 || fail 'nixos-install が見つかりません。'
-command -v nixos-generate-config >/dev/null 2>&1 || fail 'nixos-generate-config が見つかりません。'
-command -v nixos-enter >/dev/null 2>&1 || fail 'nixos-enter が見つかりません。'
+ui_text() {
+  local color="$1"
+  shift
+  gum style --foreground "$color" "$@"
+}
 
-if mountpoint -q /mnt; then
-  fail '/mnt はすでにマウントされています。先に既存のインストール先をアンマウントしてください。'
-fi
-if find /mnt -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null | grep -q .; then
-  fail '/mnt が空ではありません。内容を確認してから再実行してください。'
-fi
+render_screen() {
+  local step="$1"
+  local title="$2"
+  local description="$3"
 
-mapfile -t candidate_disks < <(
-  lsblk --json --nodeps --paths --output NAME,TYPE,RM,TRAN |
-    jq -r '
-      .blockdevices[]
-      | select(
-          .type == "disk"
-          and (.rm == false or .rm == 0 or .rm == "0")
-          and ((.tran // "") | ascii_downcase) != "usb"
-        )
-      | .name
-    '
-)
+  clear_screen
+  printf '\n'
+  ui_text "$ACCENT" --bold "$BRAND"
+  ui_text "$MUTED" "INSTALLATION  ·  STEP $(printf '%02d' "$step") / 07"
+  printf '\n'
+  ui_text "$TEXT" --bold "$title"
+  ui_text "$MUTED" "$description"
+  printf '\n'
+}
 
-(( ${#candidate_disks[@]} > 0 )) || fail 'インストール可能な内蔵ディスクが見つかりません。lsblk で接続状況を確認してください。'
+render_footer() {
+  ui_text "$PALE" "$1"
+}
 
-cat <<'INTRO'
+show_error() {
+  printf '\n'
+  ui_text "$ERROR" "$1"
+  printf '\n'
+  read -r -n 1 -s -p "Enterキーで続行"
+  printf '\n'
+}
 
-Yohaku Linux インストーラー（実験版）
+show_note() {
+  ui_text "$MUTED" "$1"
+}
 
-標準のディスク構成:
-  - UEFI / GPT
-  - EFIパーティション: 1 GiB / FAT32
-  - ルートパーティション: 残りすべて / ext4
-  - ブートローダー: systemd-boot
-  - Swap: なし
+prompt_input() {
+  local placeholder="$1"
+  local value="$2"
 
-リムーバブルディスクとUSB接続ディスクは候補から除外しています。
-選択したディスクのデータはすべて消去されます。
+  gum input \
+    --width 64 \
+    --prompt "› " \
+    --placeholder "$placeholder" \
+    --value "$value"
+}
 
-INTRO
+prompt_password() {
+  gum input --password --width 64 --prompt "› "
+}
 
-if (( ${#candidate_disks[@]} == 1 )); then
-  disk="${candidate_disks[0]}"
-  printf '内蔵ディスクが1台見つかったため、自動選択しました:\n'
-  lsblk --nodeps --output NAME,PATH,SIZE,MODEL "$disk"
-else
-  printf 'インストール先のディスクを選択してください:\n\n'
-  for i in "${!candidate_disks[@]}"; do
-    printf '  %d) ' "$((i + 1))"
-    lsblk --nodeps --noheadings --output PATH,SIZE,MODEL "${candidate_disks[$i]}"
+prompt_choice() {
+  local header="$1"
+  shift
+  gum choose --height 8 --header "$header" "$@"
+}
+
+confirm_yes_no() {
+  local prompt="$1"
+  local affirmative="${2:-はい}"
+  local negative="${3:-戻る}"
+  gum confirm --affirmative "$affirmative" --negative "$negative" "$prompt"
+}
+
+network_available() {
+  curl --fail --silent --show-error --head --max-time 8 \
+    https://github.com/NixOS/nixpkgs >/dev/null 2>&1
+}
+
+network_step() {
+  local choice
+
+  while true; do
+    render_screen 2 "ネットワーク" \
+      "インストールにはインターネット接続が必要です。"
+
+    if network_available; then
+      show_note "インターネット接続を確認しました。"
+      printf '\n'
+      render_footer "↑ ↓ 選択   Enter 決定   Esc 前の画面"
+      choice="$(prompt_choice "次の操作を選択してください" \
+        "次へ進む" \
+        "ネットワーク設定を開く" \
+        "接続を再確認する" \
+        "前の画面に戻る")" || return 1
+    else
+      show_note "接続を確認できません。Wi-Fiまたは有線LANを設定してください。"
+      printf '\n'
+      render_footer "↑ ↓ 選択   Enter 決定   Esc 前の画面"
+      choice="$(prompt_choice "ネットワークの設定" \
+        "ネットワーク設定を開く" \
+        "接続を再確認する" \
+        "前の画面に戻る")" || return 1
+    fi
+
+    case "$choice" in
+      "次へ進む")
+        return 0
+        ;;
+      "ネットワーク設定を開く")
+        clear_screen
+        nmtui
+        set_terminal_theme
+        ;;
+      "接続を再確認する")
+        if network_available; then
+          return 0
+        fi
+        show_error "まだインターネットに接続できません。"
+        ;;
+      "前の画面に戻る")
+        return 1
+        ;;
+    esac
+  done
+}
+
+timezone_step() {
+  local value
+
+  while true; do
+    render_screen 3 "タイムゾーン" \
+      "このPCで使用する地域と時刻を設定します。"
+    show_note "日本で使用する場合は Asia/Tokyo を指定します。"
+    printf '\n'
+    render_footer "Enter 次へ   Ctrl+C 前の画面"
+    if ! value="$(prompt_input "例: Asia/Tokyo" "$INSTALL_TIMEZONE")"; then
+      return 1
+    fi
+
+    if [[ "$value" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] \
+      && [[ -f "${TZDIR:-/etc/zoneinfo}/$value" || -f "/usr/share/zoneinfo/$value" ]]; then
+      INSTALL_TIMEZONE="$value"
+      return 0
+    fi
+
+    show_error "タイムゾーンを確認できません。例: Asia/Tokyo、UTC"
+  done
+}
+
+account_step() {
+  local username
+  local password
+  local confirmation
+
+  while true; do
+    render_screen 4 "ユーザーアカウント" \
+      "ログインに使用するユーザー名とパスワードを設定します。"
+    show_note "ユーザー名は小文字英字で始め、英小文字・数字・_・- を使用できます。"
+    printf '\n'
+    render_footer "Enter 次へ   Ctrl+C 前の画面"
+    if ! username="$(prompt_input "ユーザー名" "$INSTALL_USERNAME")"; then
+      return 1
+    fi
+
+    if [[ "$username" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+      break
+    fi
+    show_error "ユーザー名の形式が正しくありません。"
   done
 
-  printf '\nディスク番号: '
-  read -r disk_selection
-  [[ "$disk_selection" =~ ^[1-9][0-9]*$ ]] || fail '一覧にあるディスク番号を入力してください。'
-  (( disk_selection <= ${#candidate_disks[@]} )) || fail '選択した番号が一覧の範囲外です。'
-  disk="${candidate_disks[$((disk_selection - 1))]}"
-fi
+  while true; do
+    render_screen 4 "パスワード" "ユーザー「$username」のログインパスワードを設定します。"
+    render_footer "Enter 次へ   Ctrl+C 前の画面"
+    if ! password="$(prompt_password)"; then
+      return 1
+    fi
+    if [[ -z "$password" ]]; then
+      show_error "パスワードを空にはできません。"
+      continue
+    fi
+    if [[ "$password" == *:* ]]; then
+      show_error "パスワードにコロン（:）は使用できません。"
+      continue
+    fi
 
-disk_type="$(lsblk --nodeps --noheadings --output TYPE "$disk" | xargs)"
-[[ "$disk_type" == 'disk' ]] || fail '選択したデバイスはディスク全体ではありません。'
+    render_screen 4 "パスワードの確認" "確認のため、同じパスワードをもう一度入力してください。"
+    render_footer "Enter 確認   Ctrl+C 前の画面"
+    if ! confirmation="$(prompt_password)"; then
+      unset password
+      return 1
+    fi
 
-disk_size="$(blockdev --getsize64 "$disk")"
-minimum_size=$((20 * 1024 * 1024 * 1024))
-(( disk_size >= minimum_size )) || fail 'インストール先のディスクは20 GiB以上必要です。'
+    if [[ "$password" == "$confirmation" ]]; then
+      INSTALL_USERNAME="$username"
+      INSTALL_PASSWORD="$password"
+      unset password confirmation
+      return 0
+    fi
 
-mounted_paths="$(lsblk --noheadings --raw --output MOUNTPOINTS "$disk")"
-if grep '[^[:space:]]' <<< "$mounted_paths" >/dev/null; then
-  fail '選択したディスクにはマウント中のパーティションがあります。アンマウントしてから再実行してください。'
-fi
+    unset password confirmation
+    show_error "パスワードが一致しません。もう一度設定してください。"
+  done
+}
 
-swap_devices="$(swapon --show --noheadings --raw --output NAME)"
-while IFS= read -r candidate; do
-  if grep -Fxq "$candidate" <<< "$swap_devices"; then
-    fail "選択したディスクには使用中のSwapがあります: $candidate"
+hostname_step() {
+  local value
+
+  while true; do
+    render_screen 5 "PCの名前" \
+      "ネットワーク上でこのPCを識別する名前を設定します。"
+    show_note "小文字英数字とハイフンを使用できます。"
+    printf '\n'
+    render_footer "Enter 次へ   Ctrl+C 前の画面"
+    if ! value="$(prompt_input "yohaku" "$INSTALL_HOSTNAME")"; then
+      return 1
+    fi
+
+    if [[ "$value" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
+      INSTALL_HOSTNAME="$value"
+      return 0
+    fi
+
+    show_error "PCの名前が正しくありません。先頭と末尾は英数字にしてください。"
+  done
+}
+
+find_install_disks() {
+  mapfile -t candidate_disks < <(
+    lsblk --json --nodeps --paths --output NAME,TYPE,RM,TRAN |
+      jq -r '
+        .blockdevices[]
+        | select(
+            .type == "disk"
+            and (.rm == false or .rm == 0 or .rm == "0")
+            and ((.tran // "") | ascii_downcase) != "usb"
+          )
+        | .name
+      '
+  )
+}
+
+check_selected_disk() {
+  local disk="$1"
+  local disk_size
+  local mounted_paths
+  local swap_devices
+  local candidate
+
+  [[ -b "$disk" ]] || {
+    show_error "選択したディスクが見つかりません。"
+    return 1
+  }
+
+  [[ "$(lsblk --nodeps --noheadings --output TYPE "$disk" | xargs)" == "disk" ]] || {
+    show_error "選択したデバイスはディスク全体ではありません。"
+    return 1
+  }
+
+  disk_size="$(blockdev --getsize64 "$disk")"
+  ((disk_size >= 20 * 1024 * 1024 * 1024)) || {
+    show_error "インストール先のディスクは20 GiB以上必要です。"
+    return 1
+  }
+
+  mounted_paths="$(lsblk --noheadings --raw --output MOUNTPOINTS "$disk")"
+  if grep '[^[:space:]]' <<<"$mounted_paths" >/dev/null; then
+    show_error "選択したディスクにはマウント中のパーティションがあります。"
+    return 1
   fi
-done < <(lsblk --noheadings --raw --paths --output NAME "$disk")
 
-printf '\n選択したディスク（このディスク内の全データと全パーティションを消去します）:\n'
-lsblk --output NAME,PATH,SIZE,MODEL,TYPE,MOUNTPOINTS "$disk"
-printf '\n続行するには、次の文字列をそのまま入力してください: ERASE %s\n> ' "$disk"
-read -r confirmation
-[[ "$confirmation" == "ERASE $disk" ]] || fail '確認文字列が一致しません。ディスクは変更していません。'
+  swap_devices="$(swapon --show --noheadings --raw --output NAME)"
+  while IFS= read -r candidate; do
+    [[ -n "$candidate" ]] || continue
+    if grep -Fxq "$candidate" <<<"$swap_devices"; then
+      show_error "選択したディスクには使用中のSwapがあります: $candidate"
+      return 1
+    fi
+  done < <(lsblk --noheadings --raw --paths --output NAME "$disk")
+}
 
-printf '\nユーザー名を入力してください（小文字英字・数字・_・-）: '
-read -r username
-[[ "$username" =~ ^[a-z_][a-z0-9_-]*$ ]] || fail 'ユーザー名が正しくありません。'
+disk_step() {
+  local disk
+  local selection
+  local size_bytes
+  local size_label
+  local model
+  local detail_model
+  local mountpoints
+  local -a disk_options=()
 
-printf 'ホスト名を入力してください [yohaku]: '
-read -r host_name
-host_name="${host_name:-yohaku}"
-[[ "$host_name" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail 'ホスト名は小文字英数字とハイフンで指定してください（先頭・末尾は英数字）。'
+  find_install_disks
+  if ((${#candidate_disks[@]} == 0)); then
+    render_screen 6 "インストール先" "インストール可能なディスクが見つかりません。"
+    show_note "USB接続ディスクとリムーバブルディスクは候補から除外しています。"
+    show_error "20 GiB以上の内蔵ディスクを接続してから、もう一度お試しください。"
+    return 1
+  fi
 
-printf '\n%s にYohaku Linuxの標準パーティションを作成します。\n' "$disk"
-parted --script "$disk" mklabel gpt
-parted --script "$disk" mkpart primary fat32 1MiB 1025MiB
-parted --script "$disk" set 1 esp on
-parted --script "$disk" name 1 YOHaku-EFI
-parted --script "$disk" mkpart primary ext4 1025MiB 100%
-parted --script "$disk" name 2 YOHaku-root
-partprobe "$disk"
-udevadm settle
+  for disk in "${candidate_disks[@]}"; do
+    size_bytes="$(blockdev --getsize64 "$disk")"
+    size_label="$(awk -v size="$size_bytes" 'BEGIN { printf "%.0f GiB", size / 1024 / 1024 / 1024 }')"
+    model="$(lsblk --nodeps --noheadings --output MODEL "$disk" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+    [[ -n "$model" ]] || model="モデル名なし"
+    disk_options+=("$disk  ·  $size_label  ·  $model")
+  done
 
-esp_part="$(lsblk --noheadings --raw --paths --output NAME,PARTN "$disk" | awk '$2 == 1 { print $1; exit }')"
-root_part="$(lsblk --noheadings --raw --paths --output NAME,PARTN "$disk" | awk '$2 == 2 { print $1; exit }')"
-[[ -b "$esp_part" ]] || fail 'EFIパーティションを確認できません。'
-[[ -b "$root_part" ]] || fail 'ルートパーティションを確認できません。'
+  render_screen 6 "インストール先" \
+    "Yohaku Linuxをインストールするディスクを選択します。"
+  show_note "選択したディスクの内容はすべて消去されます。"
+  printf '\n'
+  render_footer "↑ ↓ 選択   Enter 決定   Esc 前の画面"
 
-mkfs.fat -F 32 -n YOHakuEFI "$esp_part"
-mkfs.ext4 -F -L yohaku "$root_part"
+  if ! selection="$(prompt_choice "インストール先のディスク" "${disk_options[@]}")"; then
+    return 1
+  fi
 
-mkdir -p /mnt
-mount "$root_part" /mnt
-mkdir -p /mnt/boot
-mount "$esp_part" /mnt/boot
+  disk="${selection%%  ·  *}"
+  if ! check_selected_disk "$disk"; then
+    return 2
+  fi
 
-nixos-generate-config --root /mnt
+  size_bytes="$(blockdev --getsize64 "$disk")"
+  size_label="$(awk -v size="$size_bytes" 'BEGIN { printf "%.0f GiB", size / 1024 / 1024 / 1024 }')"
+  detail_model="$(lsblk --nodeps --noheadings --output MODEL "$disk" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+  [[ -n "$detail_model" ]] || detail_model="未提供"
+  mountpoints="$(lsblk --noheadings --raw --output MOUNTPOINTS "$disk" | sed '/^[[:space:]]*$/d' | paste -sd ', ' -)"
+  [[ -n "$mountpoints" ]] || mountpoints="なし"
 
-mkdir -p /mnt/etc/nixos/local
-cat > /mnt/etc/nixos/flake.nix <<NIX
+  render_screen 6 "ディスクを確認" \
+    "選択したディスクの情報を確認してください。"
+  gum style --foreground "$MUTED" "デバイス"
+  gum style --foreground "$TEXT" --bold "$disk"
+  gum style --foreground "$MUTED" "容量"
+  gum style --foreground "$TEXT" "$size_label"
+  gum style --foreground "$MUTED" "モデル"
+  gum style --foreground "$TEXT" "$detail_model"
+  gum style --foreground "$MUTED" "マウントポイント"
+  gum style --foreground "$TEXT" "$mountpoints"
+  printf '\n'
+  render_footer "Enter 続ける   Ctrl+C ディスクを選び直す"
+
+  if ! confirm_yes_no "このディスクをインストール先にしますか？" "このディスクを使う" "選び直す"; then
+    return 2
+  fi
+
+  INSTALL_DISK="$disk"
+  return 0
+}
+
+wizard() {
+  local step=1
+  local result
+  local confirmation
+
+  while ((step <= 7)); do
+    case "$step" in
+      1)
+        render_screen 1 "ようこそ" \
+          "必要な設定を順番に行い、Yohaku Linuxをインストールします。"
+        show_note "ネットワーク、タイムゾーン、アカウント、PCの名前、インストール先を設定します。"
+        printf '\n'
+        render_footer "Enter 開始   Ctrl+C 終了"
+        if confirm_yes_no "セットアップを開始しますか？" "始める" "終了する"; then
+          step=2
+        else
+          return 1
+        fi
+        ;;
+      2)
+        if network_step; then
+          step=3
+        else
+          step=1
+        fi
+        ;;
+      3)
+        if timezone_step; then
+          step=4
+        else
+          step=2
+        fi
+        ;;
+      4)
+        if account_step; then
+          step=5
+        else
+          step=3
+        fi
+        ;;
+      5)
+        if hostname_step; then
+          step=6
+        else
+          step=4
+        fi
+        ;;
+      6)
+        result=0
+        disk_step || result=$?
+        if ((result == 0)); then
+          step=7
+        elif ((result == 1)); then
+          step=5
+        fi
+        ;;
+      7)
+        render_screen 7 "設定内容の確認" \
+          "入力した内容を確認してください。"
+        gum style --foreground "$MUTED" "タイムゾーン"
+        gum style --foreground "$TEXT" "$INSTALL_TIMEZONE"
+        gum style --foreground "$MUTED" "ユーザー名"
+        gum style --foreground "$TEXT" "$INSTALL_USERNAME"
+        gum style --foreground "$MUTED" "PCの名前"
+        gum style --foreground "$TEXT" "$INSTALL_HOSTNAME"
+        gum style --foreground "$MUTED" "インストール先"
+        gum style --foreground "$TEXT" --bold "$INSTALL_DISK"
+        printf '\n'
+        gum style --foreground "$ERROR" \
+          "注意: 選択したディスクのパーティションとデータはすべて消去されます。"
+        printf '\n'
+        render_footer "Enter 次へ   Ctrl+C 設定を戻る"
+
+        if ! confirm_yes_no "この内容でインストールを開始しますか？" "インストールへ進む" "設定を戻す"; then
+          step=6
+          continue
+        fi
+
+        render_screen 7 "ディスク消去の最終確認" \
+          "誤操作を防ぐため、指定した文字列を入力してください。"
+        gum style --foreground "$TEXT" --bold "ERASE $INSTALL_DISK"
+        printf '\n'
+        render_footer "Enter 確定   Ctrl+C 戻る"
+
+        if ! confirmation="$(prompt_input "上の文字列を入力" "")"; then
+          step=6
+          continue
+        fi
+
+        if [[ "$confirmation" == "ERASE $INSTALL_DISK" ]]; then
+          return 0
+        fi
+
+        show_error "入力内容が一致しません。ディスクは変更していません。"
+        step=7
+        ;;
+    esac
+  done
+}
+
+run_logged() {
+  local title="$1"
+  shift
+  local log
+  log="$(mktemp)"
+
+  # shellcheck disable=SC2016
+  if gum spin --spinner dot --title "$title" -- \
+    bash -c 'log=$1; shift; "$@" >"$log" 2>&1' _ "$log" "$@"; then
+    rm -f "$log"
+    return 0
+  fi
+
+  clear_screen
+  render_screen 7 "処理を完了できませんでした" "$title"
+  gum style --foreground "$ERROR" "エラーの詳細"
+  printf '\n'
+  gum pager <"$log" || true
+  rm -f "$log"
+  return 1
+}
+
+partition_and_format() {
+  local disk="$1"
+  local esp_part
+  local root_part
+
+  parted --script "$disk" mklabel gpt
+  parted --script "$disk" mkpart primary fat32 1MiB 1025MiB
+  parted --script "$disk" set 1 esp on
+  parted --script "$disk" name 1 YOHaku-EFI
+  parted --script "$disk" mkpart primary ext4 1025MiB 100%
+  parted --script "$disk" name 2 YOHaku-root
+  partprobe "$disk"
+  udevadm settle
+
+  esp_part="$(lsblk --noheadings --raw --paths --output NAME,PARTN "$disk" | awk '$2 == 1 { print $1; exit }')"
+  root_part="$(lsblk --noheadings --raw --paths --output NAME,PARTN "$disk" | awk '$2 == 2 { print $1; exit }')"
+  [[ -b "$esp_part" ]] || {
+    printf 'EFIパーティションを確認できません。\n' >&2
+    return 1
+  }
+  [[ -b "$root_part" ]] || {
+    printf 'ルートパーティションを確認できません。\n' >&2
+    return 1
+  }
+
+  mkfs.fat -F 32 -n YOHakuEFI "$esp_part"
+  mkfs.ext4 -F -L yohaku "$root_part"
+
+  mkdir -p /mnt
+  mount "$root_part" /mnt
+  mkdir -p /mnt/boot
+  mount "$esp_part" /mnt/boot
+}
+
+write_nixos_configuration() {
+  local username="$1"
+  local host_name="$2"
+  local timezone="$3"
+
+  nixos-generate-config --root /mnt
+
+  mkdir -p /mnt/etc/nixos/local
+  cat >/mnt/etc/nixos/flake.nix <<'NIX'
 {
   description = "Yohaku Linux installation";
 
@@ -161,7 +599,7 @@ cat > /mnt/etc/nixos/flake.nix <<NIX
 }
 NIX
 
-cat > /mnt/etc/nixos/configuration.nix <<'NIX'
+  cat >/mnt/etc/nixos/configuration.nix <<'NIX'
 { ... }:
 {
   imports = [
@@ -171,13 +609,14 @@ cat > /mnt/etc/nixos/configuration.nix <<'NIX'
 }
 NIX
 
-cat > /mnt/etc/nixos/local/system.nix <<NIX
+  cat >/mnt/etc/nixos/local/system.nix <<NIX
 { ... }:
 {
-  networking.hostName = "${host_name}";
+  networking.hostName = "$host_name";
+  time.timeZone = "$timezone";
 
   users.mutableUsers = true;
-  users.users.${username} = {
+  users.users.$username = {
     isNormalUser = true;
     extraGroups = [ "wheel" "networkmanager" ];
   };
@@ -188,20 +627,124 @@ cat > /mnt/etc/nixos/local/system.nix <<NIX
   system.stateVersion = "26.05";
 }
 NIX
+}
 
-printf '\nYohaku Linuxと依存パッケージを取得してインストールします。ネットワーク接続が必要です。\n'
-nixos-install --root /mnt --flake "/mnt/etc/nixos#yohaku" --no-root-passwd
+set_user_password() {
+  local password="$INSTALL_PASSWORD"
 
-printf '\nユーザー %s のログインパスワードを設定します。\n' "$username"
-nixos-enter --root /mnt -c "passwd $username"
+  if printf '%s:%s\n' "$INSTALL_USERNAME" "$password" | nixos-enter --root /mnt -c chpasswd; then
+    unset password INSTALL_PASSWORD
+    return 0
+  fi
 
-printf '\nインストールが完了しました。\n'
-printf 'ユーザー名: %s\nホスト名: %s\n' "$username" "$host_name"
-printf '再起動する前にインストールUSBを取り外してください。\n'
-read -r -p 'アンマウントして再起動しますか？ [y/N] ' reboot_answer
-if [[ "$reboot_answer" =~ ^[Yy]$ ]]; then
-  umount -R /mnt
-  reboot
-else
-  printf 'インストール先は /mnt にマウントされたままです。必要に応じて umount -R /mnt を実行してください。\n'
-fi
+  unset password INSTALL_PASSWORD
+  show_error "パスワードを設定できませんでした。"
+  return 1
+}
+
+install_system() {
+  if [[ ! -d /sys/firmware/efi ]]; then
+    show_error "Yohaku LinuxのインストールにはUEFI起動が必要です。"
+    return 1
+  fi
+
+  for command_name in nixos-install nixos-generate-config nixos-enter; do
+    if ! command -v "$command_name" >/dev/null 2>&1; then
+      show_error "$command_name が見つかりません。Live ISOを確認してください。"
+      return 1
+    fi
+  done
+
+  if mountpoint -q /mnt; then
+    show_error "/mnt はすでにマウントされています。既存のインストール先を確認してください。"
+    return 1
+  fi
+
+  if find /mnt -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null | grep -q .; then
+    show_error "/mnt が空ではありません。内容を確認してから再実行してください。"
+    return 1
+  fi
+
+  if ! network_available; then
+    show_error "インターネット接続を確認できません。インストールを開始できません。"
+    return 1
+  fi
+
+  # Re-check the selected disk immediately before making destructive changes.
+  if ! check_selected_disk "$INSTALL_DISK"; then
+    return 1
+  fi
+
+  if ! run_logged "ディスクを準備しています" partition_and_format "$INSTALL_DISK"; then
+    return 1
+  fi
+
+  if ! run_logged "システム設定を作成しています" write_nixos_configuration \
+    "$INSTALL_USERNAME" "$INSTALL_HOSTNAME" "$INSTALL_TIMEZONE"; then
+    return 1
+  fi
+
+  if ! network_available; then
+    show_error "ネットワーク接続が失われました。接続を復旧してから再実行してください。"
+    return 1
+  fi
+
+  if ! run_logged "Yohaku Linuxをインストールしています" \
+    nixos-install --root /mnt --flake "/mnt/etc/nixos#yohaku" --no-root-passwd; then
+    return 1
+  fi
+
+  if ! set_user_password; then
+    return 1
+  fi
+
+  clear_screen
+  render_screen 7 "インストールが完了しました" \
+    "Yohaku Linuxを使用する準備ができました。"
+  gum style --foreground "$TEXT" "ユーザー名  $INSTALL_USERNAME"
+  gum style --foreground "$TEXT" "PCの名前    $INSTALL_HOSTNAME"
+  gum style --foreground "$TEXT" "タイムゾーン $INSTALL_TIMEZONE"
+  printf '\n'
+  gum style --foreground "$MUTED" "再起動する前に、Live USBを取り外してください。"
+  printf '\n'
+
+  if confirm_yes_no "インストール先をアンマウントして再起動しますか？" "再起動" "あとで行う"; then
+    if ! run_logged "インストール先をアンマウントしています" umount -R /mnt; then
+      show_error "アンマウントに失敗しました。再起動は行いません。"
+      return 1
+    fi
+    systemctl reboot
+  else
+    gum style --foreground "$MUTED" "再起動する前に umount -R /mnt を実行してください。"
+  fi
+}
+
+main() {
+  if [[ ${EUID} -ne 0 ]]; then
+    command -v sudo >/dev/null 2>&1 || {
+      printf 'エラー: root権限が必要です。sudo が見つかりません。\n' >&2
+      return 1
+    }
+    exec sudo -- "$0" "$@"
+  fi
+
+  for command_name in gum lsblk jq curl nmtui parted blockdev mountpoint swapon; do
+    if ! command -v "$command_name" >/dev/null 2>&1; then
+      printf 'エラー: 必要なコマンドが見つかりません: %s\n' "$command_name" >&2
+      return 1
+    fi
+  done
+
+  set_terminal_theme
+
+  if ! wizard; then
+    clear_screen
+    ui_text "$ACCENT" --bold "$BRAND"
+    ui_text "$MUTED" "セットアップを終了しました。ディスクは変更していません。"
+    return 0
+  fi
+
+  install_system
+}
+
+main "$@"
