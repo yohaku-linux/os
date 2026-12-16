@@ -38,7 +38,6 @@ let
     pkgs.pango
     pkgs.gdk-pixbuf
     pkgs.cairo
-    pkgs.cairo-gobject
     pkgs.graphene
     pkgs.harfbuzz
   ];
