@@ -70,15 +70,19 @@ grep -Fq -- '"--bytes"' installer-ui/src/main.rs || {
   exit 1
 }
 qemu_command="$(sed -n '/^nix shell nixpkgs#qemu --command qemu-system-x86_64 /,$p' scripts/test-live-iso)"
-grep -Fq -- '-device virtio-vga' <<<"$qemu_command" || {
-  printf '失敗: QEMUで標準のvirtio-vgaデバイスを使用していません。\n' >&2
+grep -Fq -- '-device virtio-vga-gl' <<<"$qemu_command" || {
+  printf '失敗: 以前に表示確認できたvirtio-vga-glデバイスを使用していません。\n' >&2
   exit 1
 }
-grep -Fq -- '-display gtk' <<<"$qemu_command" || {
-  printf '失敗: QEMUで標準のGTK表示を使用していません。\n' >&2
+grep -Fq -- '-display gtk,gl=on' <<<"$qemu_command" || {
+  printf '失敗: QEMUのGTK OpenGL表示が有効になっていません。\n' >&2
   exit 1
 }
-if grep -Eq -- 'virtio-vga,xres=|zoom-to-fit=' <<<"$qemu_command"; then
+if grep -Fq -- '-vga none' <<<"$qemu_command"; then
+  printf '失敗: 明示的なVGAデバイスと同時に標準VGAを無効化しないでください。\n' >&2
+  exit 1
+fi
+if grep -Eq -- 'virtio-vga-gl,xres=|zoom-to-fit=' <<<"$qemu_command"; then
   printf '失敗: QEMU画面の解像度または拡大率が固定されています。\n' >&2
   exit 1
 fi
@@ -171,9 +175,8 @@ nix shell nixpkgs#qemu --command qemu-system-x86_64 \
   -smp 4 \
   -device qemu-xhci,id=xhci \
   -device usb-tablet,bus=xhci.0 \
-  -device virtio-vga \
-  -display gtk \
-  -vga none \
+  -device virtio-vga-gl \
+  -display gtk,gl=on \
   -nic user,model=virtio-net-pci \
   -drive "file=$disk,if=virtio,format=qcow2" \
   -cdrom "$iso" \
