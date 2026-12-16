@@ -498,12 +498,13 @@ fn valid_hostname(value: &str) -> bool {
         return false;
     }
 
-    bytes[0].is_ascii_lowercase()
-        || bytes[0].is_ascii_digit()
+    (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
         && bytes[bytes.len() - 1].is_ascii_alphanumeric()
-        && bytes
-            .iter()
-            .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || *character == b'-')
+        && bytes.iter().all(|character| {
+            character.is_ascii_lowercase()
+                || character.is_ascii_digit()
+                || *character == b'-'
+        })
 }
 
 struct TerminalGuard;
@@ -1106,11 +1107,11 @@ fn draw_summary(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let rows = vec![
         Line::from(vec![
             Span::styled("タイムゾーン       ", Style::default().fg(Palette::MUTED)),
-            Span::styled(&app.selected_timezone, Style::default().fg(Palette::INK)),
+            Span::styled(app.selected_timezone.as_str(), Style::default().fg(Palette::INK)),
         ]),
         Line::from(vec![
             Span::styled("ユーザー名         ", Style::default().fg(Palette::MUTED)),
-            Span::styled(&app.username, Style::default().fg(Palette::INK)),
+            Span::styled(app.username.as_str(), Style::default().fg(Palette::INK)),
         ]),
         Line::from(vec![
             Span::styled("PCの名前           ", Style::default().fg(Palette::MUTED)),
