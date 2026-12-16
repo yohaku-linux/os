@@ -231,11 +231,12 @@ impl App {
                 }
                 KeyCode::Char('r') | KeyCode::Char('R') => self.refresh_network(),
                 KeyCode::Enter => {
-                    if self.network_connected {
-                        self.screen = Screen::Timezone;
-                    } else {
-                        self.notice =
-                            Some("ネットワーク接続を確認してから次へ進んでください。".to_owned());
+                    self.screen = Screen::Timezone;
+                    if !self.network_connected {
+                        self.notice = Some(
+                            "ネットワーク未接続です。設定を続けられますが、実際のインストール開始前に接続が必要です。"
+                                .to_owned(),
+                        );
                     }
                 }
                 _ => {}
@@ -747,19 +748,19 @@ fn draw_network(frame: &mut Frame<'_>, area: Rect, app: &App) {
         (
             "接続を確認しています",
             Palette::SAPPHIRE,
-            "画面を操作しながら接続確認を待てます。",
+            "ネットワーク設定を開く場合は N キー、接続を再確認する場合は R キーを押してください。",
         )
     } else if app.network_connected {
         (
             "接続を確認しました",
             Palette::SUCCESS,
-            "インターネットに接続できています。次へ進めます。",
+            "インターネットに接続できています。Enterキーで次へ進めます。",
         )
     } else {
         (
             "接続を確認できません",
             Palette::ERROR,
-            "Wi-Fiまたは有線LANを設定してください。ネットワーク設定を開いてください。",
+            "N キーでネットワーク設定を開き、R キーで接続を再確認できます。Enterキーで設定を続けられます。",
         )
     };
 
