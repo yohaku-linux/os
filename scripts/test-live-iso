@@ -25,6 +25,28 @@ grep -Fq 'crossterm = ' installer-ui/Cargo.toml || {
   printf '失敗: Crossterm依存関係がありません。\n' >&2
   exit 1
 }
+for screen in Network Timezone Account Hostname Disk Summary; do
+  grep -Fq "Screen::$screen" installer-ui/src/main.rs || {
+    printf '失敗: Ratatuiインストーラーに%s画面がありません。\\n' "$screen" >&2
+    exit 1
+  }
+done
+grep -Fq '設定内容の確認' installer-ui/src/main.rs || {
+  printf '失敗: 最終確認画面がありません。\\n' >&2
+  exit 1
+}
+grep -Fq 'nmtui' installer-ui/src/main.rs || {
+  printf '失敗: TUIからネットワーク設定を開けません。\\n' >&2
+  exit 1
+}
+grep -Fq 'valid_username' installer-ui/src/main.rs || {
+  printf '失敗: ユーザー名の入力検証がありません。\\n' >&2
+  exit 1
+}
+grep -Fq 'valid_hostname' installer-ui/src/main.rs || {
+  printf '失敗: PC名の入力検証がありません。\\n' >&2
+  exit 1
+}
 grep -Fq 'timedatectl' installer-ui/src/main.rs || {
   printf '失敗: システムのタイムゾーン一覧を取得していません。\n' >&2
   exit 1
@@ -152,11 +174,12 @@ cat <<EOF
 
 確認すること:
   1. 起動後、Pearl AuroraのRatatuiプレビューが表示される
-  2. ようこそ・基本設定・ディスク選択の3画面を移動できる
-  3. パールブルー、サファイア、アクアの光沢感を確認する
-  4. ディスク選択画面にQEMUの40 GiB仮想ディスクが表示される
-  5. ディスクを選択しても書き込みが行われない
-  6. Qキーで終了するとrootシェルに戻る
+  2. ようこそ・ネットワーク・タイムゾーン・アカウント・PC名・ディスク・最終確認の7画面を移動できる
+  3. ネットワーク画面からnmtuiを開き、戻って接続を再確認できる
+  4. ユーザー名・パスワード・PC名を入力して検証できる
+  5. ディスク選択画面にQEMUの40 GiB仮想ディスクが表示される
+  6. 最終確認まで進んでもディスクへの書き込みが行われない
+  7. Qキーで終了するとrootシェルに戻る
 
 プレビュー終了後、従来のインストール処理を起動する場合は次を実行します。
   yohaku-install
