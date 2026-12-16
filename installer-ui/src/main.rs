@@ -579,7 +579,7 @@ fn draw(frame: &mut Frame<'_>, app: &App) {
 
     let sections = Layout::default()
         .direction(Direction::Vertical)
-        .margin(2)
+        .margin(1)
         .constraints([
             Constraint::Length(3),
             Constraint::Length(2),
@@ -886,7 +886,7 @@ fn draw_page_heading(
         .constraints([
             Constraint::Length(1),
             Constraint::Length(1),
-            Constraint::Length(1),
+            Constraint::Length(2),
             Constraint::Length(1),
             Constraint::Min(1),
         ])
