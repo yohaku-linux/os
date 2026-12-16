@@ -615,33 +615,6 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
     );
 }
 
-fn draw_controls(frame: &mut Frame<'_>, area: Rect, app: &App) {
-    let lines = if let Some(notice) = &app.notice {
-        vec![
-            Line::from(Span::styled(
-                notice.clone(),
-                Style::default().fg(Palette::ERROR),
-            )),
-            Line::from(Span::styled(
-                app.screen.controls(),
-                Style::default().fg(Palette::MUTED),
-            )),
-        ]
-    } else {
-        vec![
-            Line::from(Span::styled(
-                app.screen.controls(),
-                Style::default().fg(Palette::MUTED),
-            )),
-        ]
-    };
-
-    frame.render_widget(
-        Paragraph::new(lines).alignment(Alignment::Center),
-        area,
-    );
-}
-
 fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
     let sections = Layout::default()
         .direction(Direction::Vertical)
