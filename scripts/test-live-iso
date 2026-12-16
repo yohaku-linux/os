@@ -58,7 +58,7 @@ grep -Fq 'pkgs.networkmanager' nixos/iso/installer.nix || {
 if grep -Eq 'Command::new\("(parted|mkfs|nixos-install)"\)' installer-ui/src/main.rs; then
   printf '失敗: プレビューから直接ディスク変更やインストールを実行しないでください。\n' >&2
   exit 1
-}
+fi
 grep -Fq 'timedatectl' installer-ui/src/main.rs || {
   printf '失敗: システムのタイムゾーン一覧を取得していません。\n' >&2
   exit 1
