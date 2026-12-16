@@ -409,7 +409,7 @@ fn open_network_settings(
 ) -> io::Result<()> {
     disable_raw_mode()?;
     execute!(
-        terminal.backend_mut(),
+        io::stdout(),
         LeaveAlternateScreen,
         crossterm::cursor::Show
     )?;
@@ -417,7 +417,7 @@ fn open_network_settings(
     let result = Command::new("nmtui").status();
 
     execute!(
-        terminal.backend_mut(),
+        io::stdout(),
         EnterAlternateScreen,
         crossterm::cursor::Hide
     )?;
@@ -1115,13 +1115,12 @@ fn draw_summary(frame: &mut Frame<'_>, area: Rect, app: &App) {
         ]),
         Line::from(vec![
             Span::styled("PCの名前           ", Style::default().fg(Palette::MUTED)),
-            Span::styled(&app.hostname, Style::default().fg(Palette::INK)),
+            Span::styled(app.hostname.as_str(), Style::default().fg(Palette::INK)),
         ]),
         Line::from(vec![
             Span::styled("インストール先     ", Style::default().fg(Palette::MUTED)),
             Span::styled(disk, Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD)),
         ]),
-        Line::from(""),
         Line::from(Span::styled(
             "選択したディスクの内容は、実際のインストール時に消去されます。",
             Style::default().fg(Palette::ERROR).add_modifier(Modifier::BOLD),
