@@ -47,6 +47,18 @@ grep -Fq 'valid_hostname' installer-ui/src/main.rs || {
   printf '失敗: PC名の入力検証がありません。\n' >&2
   exit 1
 }
+if grep -Fq 'ネットワーク接続を確認してから次へ進んでください。' installer-ui/src/main.rs; then
+  printf '失敗: ネットワーク確認に失敗すると設定画面から進めなくなります。\n' >&2
+  exit 1
+fi
+grep -Fq 'ネットワーク未接続です。設定を続けられますが' installer-ui/src/main.rs || {
+  printf '失敗: 未接続で続行する場合の注意表示がありません。\n' >&2
+  exit 1
+}
+grep -Fq 'if ! network_available' scripts/yohaku-install || {
+  printf '失敗: 実インストール開始時のネットワーク必須チェックがありません。\n' >&2
+  exit 1
+}
 grep -Fq 'draw_input_field' installer-ui/src/main.rs || {
   printf '失敗: 統一された入力フィールドがありません。\n' >&2
   exit 1
