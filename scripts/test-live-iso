@@ -71,7 +71,7 @@ grep -Fq 'draw_section' installer-ui/src/main.rs || {
   printf '失敗: 余白を使ったセクション描画がありません。\n' >&2
   exit 1
 }
-grep -Fq 'BACKGROUND: Color::Rgb(255, 255, 255)' installer-ui/src/main.rs || {
+grep -Fq 'const BACKGROUND: Color = Color::Rgb(255, 255, 255)' installer-ui/src/main.rs || {
   printf '失敗: インストーラーの背景が白になっていません。\n' >&2
   exit 1
 }
