@@ -78,7 +78,7 @@ grep -Fq 'BACKGROUND: Color::Rgb(255, 255, 255)' installer-ui/src/main.rs || {
 if grep -Eq 'draw_gloss_panel|PANEL_SHADOW|PANEL_BORDER|draw_aurora_rule|draw_aurora_background' installer-ui/src/main.rs; then
   printf '失敗: カードや影、装飾的な背景が残っています。\n' >&2
   exit 1
-}
+fi
 if grep -Eq 'draw_aurora_rule|draw_aurora_background' installer-ui/src/main.rs; then
   printf '失敗: 古い横線・帯状の背景装飾が残っています。\n' >&2
   exit 1
