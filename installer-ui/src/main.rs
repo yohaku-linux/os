@@ -26,13 +26,17 @@ const MIN_DISK_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 struct Palette;
 
 impl Palette {
-    const BACKGROUND: Color = Color::Rgb(246, 250, 255);
+    const BACKGROUND: Color = Color::Rgb(243, 248, 255);
     const SOFT_BLUE: Color = Color::Rgb(229, 241, 255);
     const INK: Color = Color::Rgb(22, 49, 77);
     const MUTED: Color = Color::Rgb(91, 119, 148);
-    const SAPPHIRE: Color = Color::Rgb(35, 105, 207);
-    const PANEL_BORDER: Color = Color::Rgb(190, 214, 240);
+    const SAPPHIRE: Color = Color::Rgb(43, 112, 211);
+    const PANEL_BORDER: Color = Color::Rgb(194, 216, 242);
     const PANEL_BACKGROUND: Color = Color::Rgb(255, 255, 255);
+    const PANEL_SHADOW: Color = Color::Rgb(218, 231, 248);
+    const AURORA_BLUE: Color = Color::Rgb(135, 184, 245);
+    const AURORA_LILAC: Color = Color::Rgb(180, 174, 239);
+    const AURORA_AQUA: Color = Color::Rgb(126, 207, 225);
     const SUCCESS: Color = Color::Rgb(39, 133, 104);
     const ERROR: Color = Color::Rgb(180, 83, 83);
 }
@@ -561,10 +565,7 @@ fn main() -> io::Result<()> {
 
 fn draw(frame: &mut Frame<'_>, app: &App) {
     let area = frame.area();
-    frame.render_widget(
-        Block::default().style(Style::default().bg(Palette::BACKGROUND)),
-        area,
-    );
+    draw_aurora_background(frame, area);
 
     if area.width < 60 || area.height < 18 {
         frame.render_widget(
@@ -580,7 +581,7 @@ fn draw(frame: &mut Frame<'_>, app: &App) {
         .direction(Direction::Vertical)
         .margin(2)
         .constraints([
-            Constraint::Length(2),
+            Constraint::Length(3),
             Constraint::Length(2),
             Constraint::Min(6),
         ])
@@ -598,27 +599,177 @@ fn draw(frame: &mut Frame<'_>, app: &App) {
         );
     }
 
-    let content_area = sections[2];
-
     match app.screen {
-        Screen::Welcome => draw_welcome(frame, content_area),
-        Screen::Network => draw_network(frame, content_area, app),
-        Screen::Timezone => draw_timezones(frame, content_area, app),
-        Screen::Account => draw_account(frame, content_area, app),
-        Screen::Hostname => draw_hostname(frame, content_area, app),
-        Screen::Disk => draw_disks(frame, content_area, app),
-        Screen::Summary => draw_summary(frame, content_area, app),
+        Screen::Welcome => draw_welcome(frame, sections[2]),
+        Screen::Network => draw_network(frame, sections[2], app),
+        Screen::Timezone => draw_timezones(frame, sections[2], app),
+        Screen::Account => draw_account(frame, sections[2], app),
+        Screen::Hostname => draw_hostname(frame, sections[2], app),
+        Screen::Disk => draw_disks(frame, sections[2], app),
+        Screen::Summary => draw_summary(frame, sections[2], app),
     }
 }
 
+fn draw_aurora_background(frame: &mut Frame<'_>, area: Rect) {
+    frame.render_widget(
+        Block::default().style(Style::default().bg(Palette::BACKGROUND)),
+        area,
+    );
+
+    let gradients = [
+        [
+            Color::Rgb(223, 239, 255),
+            Color::Rgb(228, 232, 255),
+            Color::Rgb(237, 231, 255),
+            Color::Rgb(222, 244, 250),
+            Color::Rgb(232, 242, 255),
+        ],
+        [
+            Color::Rgb(234, 244, 255),
+            Color::Rgb(237, 240, 255),
+            Color::Rgb(243, 239, 255),
+            Color::Rgb(234, 248, 252),
+            Color::Rgb(241, 247, 255),
+        ],
+    ];
+
+    for (row, colors) in gradients.iter().enumerate() {
+        if row as u16 >= area.height {
+            break;
+        }
+
+        let mut spans = Vec::new();
+        let mut remaining = area.width as usize;
+        for (index, color) in colors.iter().enumerate() {
+            let segments_left = colors.len() - index;
+            let width = if segments_left == 1 {
+                remaining
+            } else {
+                remaining / segments_left
+            };
+            if width > 0 {
+                spans.push(Span::styled(
+                    " ".repeat(width),
+                    Style::default().bg(*color),
+                ));
+                remaining -= width;
+            }
+        }
+
+        frame.render_widget(
+            Paragraph::new(Line::from(spans)),
+            Rect {
+                x: area.x,
+                y: area.y + row as u16,
+                width: area.width,
+                height: 1,
+            },
+        );
+    }
+}
+
+fn draw_aurora_rule(frame: &mut Frame<'_>, area: Rect) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+
+    let colors = [
+        Palette::AURORA_BLUE,
+        Palette::AURORA_LILAC,
+        Palette::AURORA_AQUA,
+        Color::Rgb(210, 231, 250),
+    ];
+    let mut spans = Vec::new();
+    let mut remaining = area.width as usize;
+
+    for (index, color) in colors.iter().enumerate() {
+        let segments_left = colors.len() - index;
+        let width = if segments_left == 1 {
+            remaining
+        } else {
+            remaining / segments_left
+        };
+        if width > 0 {
+            spans.push(Span::styled(
+                "━".repeat(width),
+                Style::default()
+                    .fg(*color)
+                    .bg(Palette::PANEL_BACKGROUND),
+            ));
+            remaining -= width;
+        }
+    }
+
+    frame.render_widget(
+        Paragraph::new(Line::from(spans)),
+        Rect {
+            height: 1,
+            ..area
+        },
+    );
+}
+
+fn draw_gloss_panel(frame: &mut Frame<'_>, area: Rect, title: &str) -> Rect {
+    if area.width > 2 && area.height > 2 {
+        frame.render_widget(
+            Block::default().style(Style::default().bg(Palette::PANEL_SHADOW)),
+            Rect {
+                x: area.x + 1,
+                y: area.y + 1,
+                width: area.width - 1,
+                height: area.height - 1,
+            },
+        );
+    }
+
+    let panel = Block::default()
+        .title(Span::styled(
+            format!("  {title}  "),
+            Style::default()
+                .fg(Palette::SAPPHIRE)
+                .add_modifier(Modifier::BOLD),
+        ))
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(Palette::PANEL_BORDER))
+        .style(Style::default().bg(Palette::PANEL_BACKGROUND));
+
+    let mut inner = panel.inner(area);
+    frame.render_widget(panel, area);
+
+    if inner.height >= 2 {
+        draw_aurora_rule(
+            frame,
+            Rect {
+                x: inner.x,
+                y: inner.y,
+                width: inner.width,
+                height: 1,
+            },
+        );
+        inner.y += 1;
+        inner.height -= 1;
+    }
+
+    inner
+}
+
 fn draw_header(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(1), Constraint::Length(1), Constraint::Min(0)])
+        .split(area);
     let columns = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(58), Constraint::Percentage(42)])
-        .split(area);
+        .split(sections[0]);
 
     frame.render_widget(
         Paragraph::new(Line::from(vec![
+            Span::styled(
+                "◆ ",
+                Style::default().fg(Palette::AURORA_AQUA),
+            ),
             Span::styled(
                 "YOHAKU",
                 Style::default()
@@ -631,6 +782,10 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
                     .fg(Palette::SAPPHIRE)
                     .add_modifier(Modifier::BOLD),
             ),
+            Span::styled(
+                "  /  INSTALLER",
+                Style::default().fg(Palette::MUTED),
+            ),
         ])),
         columns[0],
     );
@@ -638,14 +793,21 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
     let stage = if screen == Screen::Welcome {
         "LIVE INSTALLER".to_owned()
     } else {
-        format!("{:02} / 07  {}", screen.number(), screen.stage_label())
+        format!("  {:02} / 07   {}  ", screen.number(), screen.stage_label())
     };
     frame.render_widget(
         Paragraph::new(stage)
-            .style(Style::default().fg(Palette::MUTED))
+            .style(
+                Style::default()
+                    .fg(Palette::SAPPHIRE)
+                    .bg(Palette::SOFT_BLUE)
+                    .add_modifier(Modifier::BOLD),
+            )
             .alignment(Alignment::Right),
         columns[1],
     );
+
+    draw_aurora_rule(frame, sections[1]);
 }
 
 fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
@@ -703,7 +865,8 @@ fn draw_page_heading(
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(2),
+            Constraint::Length(1),
+            Constraint::Length(1),
             Constraint::Length(2),
             Constraint::Length(1),
             Constraint::Min(1),
@@ -719,14 +882,15 @@ fn draw_page_heading(
             ),
         sections[0],
     );
+    draw_aurora_rule(frame, sections[1]);
     frame.render_widget(
         Paragraph::new(description)
             .style(Style::default().fg(Palette::MUTED))
             .wrap(Wrap { trim: false }),
-        sections[1],
+        sections[2],
     );
 
-    sections[3]
+    sections[4]
 }
 
 fn draw_network(frame: &mut Frame<'_>, area: Rect, app: &App) {
@@ -766,32 +930,30 @@ fn draw_network(frame: &mut Frame<'_>, area: Rect, app: &App) {
         )
     };
 
-    let panel = Block::default()
-        .title("接続状態")
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Palette::PANEL_BORDER))
-        .style(Style::default().bg(Palette::PANEL_BACKGROUND))
-        .padding(Padding::uniform(1));
+    let panel_area = columns[1];
+    let panel_content = draw_gloss_panel(frame, panel_area, "接続状態");
 
+    let status_line = Line::from(vec![
+        Span::styled("● ", Style::default().fg(status_color)),
+        Span::styled(
+            status,
+            Style::default()
+                .fg(status_color)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ]);
     frame.render_widget(
         Paragraph::new(vec![
-            Line::from(Span::styled(
-                status,
-                Style::default()
-                    .fg(status_color)
-                    .add_modifier(Modifier::BOLD),
-            )),
+            status_line,
             Line::from(""),
             Line::from(Span::styled(
                 description,
                 Style::default().fg(Palette::MUTED),
             )),
-            Line::from(""),
         ])
-        .block(panel)
+        .style(Style::default().bg(Palette::PANEL_BACKGROUND))
         .wrap(Wrap { trim: false }),
-        columns[1],
+        panel_content,
     );
 }
 
@@ -822,6 +984,7 @@ fn draw_timezones(frame: &mut Frame<'_>, area: Rect, app: &App) {
         ])
         .split(content);
 
+    let panel_content = draw_gloss_panel(frame, columns[1], "地域を選択");
     let items = app
         .timezones
         .iter()
@@ -830,17 +993,9 @@ fn draw_timezones(frame: &mut Frame<'_>, area: Rect, app: &App) {
 
     let mut state = ListState::default();
     state.select(Some(app.timezone_index.min(app.timezones.len() - 1)));
-    let panel = Block::default()
-        .title("地域を選択")
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Palette::PANEL_BORDER))
-        .style(Style::default().bg(Palette::PANEL_BACKGROUND))
-        .padding(Padding::horizontal(1));
 
     frame.render_stateful_widget(
         List::new(items)
-            .block(panel)
             .style(
                 Style::default()
                     .fg(Palette::INK)
@@ -853,7 +1008,7 @@ fn draw_timezones(frame: &mut Frame<'_>, area: Rect, app: &App) {
                     .add_modifier(Modifier::BOLD),
             )
             .highlight_symbol("  › "),
-        columns[1],
+        panel_content,
         &mut state,
     );
 }
@@ -881,11 +1036,11 @@ fn draw_account(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let fields = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3),
+            Constraint::Length(4),
             Constraint::Length(1),
-            Constraint::Length(3),
+            Constraint::Length(4),
             Constraint::Length(1),
-            Constraint::Length(3),
+            Constraint::Length(4),
             Constraint::Min(0),
         ])
         .split(columns[1]);
@@ -935,7 +1090,7 @@ fn draw_hostname(frame: &mut Frame<'_>, area: Rect, app: &App) {
 
     let fields = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Length(2)])
+        .constraints([Constraint::Length(4), Constraint::Length(2)])
         .split(columns[1]);
 
     draw_input_field(
@@ -963,6 +1118,7 @@ fn draw_input_field(
     placeholder: &str,
     active: bool,
 ) {
+    let panel_content = draw_gloss_panel(frame, area, label);
     let border_color = if active {
         Palette::SAPPHIRE
     } else {
@@ -983,27 +1139,13 @@ fn draw_input_field(
         format!("{value}{}", if active { "▏" } else { "" })
     };
 
-    let field = Block::default()
-        .title(Span::styled(
-            format!(" {label} "),
-            Style::default().fg(if active {
-                Palette::SAPPHIRE
-            } else {
-                Palette::MUTED
-            }),
-        ))
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(border_color))
-        .style(Style::default().bg(Palette::PANEL_BACKGROUND))
-        .padding(Padding::horizontal(2));
-
     frame.render_widget(
         Paragraph::new(display)
-            .style(text_style)
-            .block(field),
-        area,
+            .style(text_style.bg(Palette::PANEL_BACKGROUND)),
+        panel_content,
     );
+
+    let _ = border_color;
 }
 
 fn draw_disks(frame: &mut Frame<'_>, area: Rect, app: &App) {
