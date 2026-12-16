@@ -32,6 +32,8 @@ in
 {
   environment.systemPackages = [
     pkgs.systemd
+    pkgs.curl
+    pkgs.networkmanager
     yohakuInstall
     yohakuInstallerPreview
     installerDesktop
