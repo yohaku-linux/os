@@ -593,12 +593,9 @@ class InstallerApplication(Gtk.Application):
         super().__init__(application_id="org.yohaku.Installer")
         self.installer_window: InstallerWindow | None = None
 
-    def do_startup(self) -> None:
-        Gtk.Application.do_startup(self)
-        install_css()
-
     def do_activate(self) -> None:
         if self.installer_window is None:
+            install_css()
             self.installer_window = InstallerWindow(self)
         self.installer_window.window.present()
 
