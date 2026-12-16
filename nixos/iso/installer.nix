@@ -23,39 +23,30 @@ let
     pythonPackages.pygobject3
   ]);
 
-  gtkTypelibPath = lib.makeSearchPath "lib/girepository-1.0" [
-    pkgs.gtk4
-    pkgs.glib
-    pkgs.pango
-    pkgs.gdk-pixbuf
-    pkgs.cairo
-    pkgs.graphene
-  ];
+  yohakuInstallerGui = pkgs.stdenvNoCC.mkDerivation {
+    pname = "yohaku-installer-gui";
+    version = "0.1.0";
+    src = ../../installer-gui;
 
-  gtkLibraryPath = lib.makeLibraryPath [
-    pkgs.gtk4
-    pkgs.glib
-    pkgs.pango
-    pkgs.gdk-pixbuf
-    pkgs.cairo
-    pkgs.graphene
-    pkgs.harfbuzz
-  ];
-
-  yohakuInstallerGui = pkgs.writeShellApplication {
-    name = "yohaku-installer-gui";
-    runtimeInputs = [
+    nativeBuildInputs = with pkgs; [
+      gobject-introspection
+      makeWrapper
+      wrapGAppsHook4
+    ];
+    buildInputs = [
       pythonWithGtk
       pkgs.gtk4
-      pkgs.gobject-introspection
-      pkgs.systemd
-      pkgs.util-linux
     ];
-    text = ''
-      export GI_TYPELIB_PATH="${gtkTypelibPath}"
-      export LD_LIBRARY_PATH="${gtkLibraryPath}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-      export GDK_BACKEND=wayland
-      exec ${pythonWithGtk}/bin/python3 ${../../installer-gui/main.py}
+
+    dontBuild = true;
+
+    installPhase = ''
+      mkdir -p "$out/bin" "$out/share/yohaku-installer"
+      install -Dm644 "$src/main.py" "$out/share/yohaku-installer/main.py"
+      makeWrapper "${pythonWithGtk}/bin/python3" "$out/bin/yohaku-installer-gui" \
+        --add-flags "$out/share/yohaku-installer/main.py" \
+        --prefix PATH : "${lib.makeBinPath [ pkgs.systemd pkgs.util-linux ]}" \
+        --set GDK_BACKEND wayland
     '';
   };
 
