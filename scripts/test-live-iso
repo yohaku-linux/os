@@ -47,6 +47,14 @@ grep -Fq 'valid_hostname' installer-ui/src/main.rs || {
   printf '失敗: PC名の入力検証がありません。\n' >&2
   exit 1
 }
+grep -Fq 'draw_input_field' installer-ui/src/main.rs || {
+  printf '失敗: 統一された入力フィールドがありません。\n' >&2
+  exit 1
+}
+if grep -Eq 'draw_controls|fn controls\(self\)' installer-ui/src/main.rs; then
+  printf '失敗: 画面下部のキー操作案内が残っています。\n' >&2
+  exit 1
+fi
 grep -Fq 'pkgs.curl' nixos/iso/installer.nix || {
   printf '失敗: ネットワーク確認用curlがLive ISOに含まれていません。\n' >&2
   exit 1
