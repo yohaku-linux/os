@@ -9,7 +9,7 @@ if [[ ! -f flake.lock ]]; then
   nix flake lock
 fi
 
-printf 'RatatuiプレビューとLive ISOの設定を確認しています...\n'
+printf 'GTK4インストーラーとLive ISOの設定を確認しています...\n'
 bash -n scripts/test-live-iso
 bash -n scripts/yohaku-install
 
@@ -57,8 +57,16 @@ grep -Fq 'yohaku-installer-preview' nixos/iso/installer.nix || {
   printf '失敗: Live ISOにRatatuiプレビューが含まれていません。\n' >&2
   exit 1
 }
-grep -Fq 'yohaku-installer-preview' nixos/iso/live.nix || {
-  printf '失敗: Live ISO起動時にRatatuiプレビューが起動しません。\n' >&2
+grep -Fq 'yohaku-installer-gui' nixos/iso/installer.nix || {
+  printf '失敗: GTK4インストーラーがLive ISOに含まれていません。\n' >&2
+  exit 1
+}
+grep -Fq 'Gtk.Application' installer-gui/main.py || {
+  printf '失敗: GTK4アプリケーションのエントリーポイントがありません。\n' >&2
+  exit 1
+}
+grep -Fq 'Gtk-4.0' installer-gui/main.py || {
+  printf '失敗: GTK4が指定されていません。\n' >&2
   exit 1
 }
 grep -Fq 'parse_lsblk_pairs' installer-ui/src/main.rs || {
@@ -91,27 +99,28 @@ grep -Fq 'ERASE $INSTALL_DISK' scripts/yohaku-install || {
   exit 1
 }
 
-autologin_user="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.getty.autologinUser)"
-autologin_once="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.getty.autologinOnce)"
+cage_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.cage.enable)"
+cage_user="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.cage.user)"
+cage_program="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.cage.program)"
 ly_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.displayManager.ly.enable)"
 kmscon_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.kmscon.enable)"
-kmscon_font="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.kmscon.config.font-name)"
-kmscon_font_size="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.kmscon.config.font-size)"
-kmscon_palette="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.kmscon.config.palette)"
 fontconfig_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.fonts.fontconfig.enable)"
+sans_serif_fonts="$(nix eval --json .#nixosConfigurations.yohaku-live.config.fonts.fontconfig.defaultFonts.sansSerif)"
 font_packages="$(nix eval --json .#nixosConfigurations.yohaku-live.config.fonts.packages)"
-login_script="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.programs.bash.loginShellInit)"
 
-[[ "$autologin_user" == "root" ]] || { printf '失敗: 自動ログインユーザーがrootではありません。\n' >&2; exit 1; }
-[[ "$autologin_once" == "false" ]] || { printf '失敗: KMSCON自動ログイン設定を確認できません。\n' >&2; exit 1; }
+[[ "$cage_enabled" == "true" ]] || { printf '失敗: Cageが有効になっていません。\n' >&2; exit 1; }
+[[ "$cage_user" == "root" ]] || { printf '失敗: Live GUIの実行ユーザーがrootではありません。\n' >&2; exit 1; }
+[[ "$cage_program" == *"yohaku-installer-gui"* ]] || { printf '失敗: CageがGTK4インストーラーを起動する設定ではありません。\n' >&2; exit 1; }
 [[ "$ly_enabled" == "false" ]] || { printf '失敗: Live ISOでLyが無効になっていません。\n' >&2; exit 1; }
-[[ "$kmscon_enabled" == "true" ]] || { printf '失敗: KMSCONが有効になっていません。\n' >&2; exit 1; }
-[[ "$kmscon_font" == "Noto Sans Mono CJK JP" ]] || { printf '失敗: 日本語フォントが設定されていません。\n' >&2; exit 1; }
-[[ "$kmscon_font_size" == "20" ]] || { printf '失敗: KMSCONのフォントサイズが20pxではありません。\n' >&2; exit 1; }
+[[ "$kmscon_enabled" == "false" ]] || { printf '失敗: GTK4用にKMSCONが無効になっていません。\n' >&2; exit 1; }
+grep -Fq 'Noto Sans CJK JP' <<<"$sans_serif_fonts" || { printf '失敗: GTK4用の日本語サンセリフフォントが設定されていません。\n' >&2; exit 1; }
 grep -Fq 'noto-fonts-cjk-sans' <<<"$font_packages" || { printf '失敗: Noto CJKフォントがLive ISOに含まれていません。\n' >&2; exit 1; }
-[[ "$kmscon_palette" == "base16-light" ]] || { printf '失敗: KMSCONライトパレットが設定されていません。\n' >&2; exit 1; }
-[[ "$fontconfig_enabled" == "true" ]] || { printf '失敗: KMSCON用fontconfigが有効になっていません。\n' >&2; exit 1; }
-grep -Fq 'yohaku-installer-preview' <<<"$login_script" || { printf '失敗: ログイン時にプレビューを起動する設定がありません。\n' >&2; exit 1; }
+[[ "$fontconfig_enabled" == "true" ]] || { printf '失敗: GTK4用fontconfigが有効になっていません。\n' >&2; exit 1; }
+
+python_cache="$(mktemp -d)"
+PYTHONPYCACHEPREFIX="$python_cache" nix shell nixpkgs#python3 --command python3 -m py_compile installer-gui/main.py
+rm -rf "$python_cache"
+
 
 printf '設定チェックに成功しました。\n'
 printf 'Live ISOをビルドしています...\n'
@@ -147,17 +156,17 @@ cat <<EOF
 これからUEFIモードでLive ISOを起動します。
 
 確認すること:
-  1. 起動後、Pearl AuroraのRatatuiプレビューが表示される
-  2. ようこそ・基本設定・ディスク選択の3画面を移動できる
-  3. パールブルー、サファイア、アクアの光沢感を確認する
+  1. 起動後、Pearl AuroraのCage上でGTK4インストーラーが全画面表示される
+  2. ようこそ・タイムゾーン・ディスク選択の3画面を移動できる
+  3. 見出し・説明文・本文の文字サイズとパールブルーの配色を確認する
   4. ディスク選択画面にQEMUの40 GiB仮想ディスクが表示される
   5. ディスクを選択しても書き込みが行われない
-  6. Qキーで終了するとrootシェルに戻る
+  6. マウスとキーボードの両方で操作できる
 
-プレビュー終了後、従来のインストール処理を起動する場合は次を実行します。
+GUIが終了した後、従来のインストール処理を起動する場合は次を実行します。
   yohaku-install
 
-実際のインストールはまだプレビューに接続していません。物理ディスクではテストしないでください。
+実際のインストールはまだGUIに接続していません。物理ディスクではテストしないでください。
 QEMUの仮想ディスク:
   $disk
 
