@@ -125,6 +125,10 @@ cage_program="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services
 installer_user_normal="$(nix eval --json .#nixosConfigurations.yohaku-live.config.users.users.nixos.isNormalUser)"
 niri_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.programs.niri.enable)"
 cage_input_override="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.cage.environment.WLR_LIBINPUT_NO_DEVICES)"
+cage_renderer="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.cage.environment.WLR_RENDERER)"
+cage_cursor="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.cage.environment.WLR_NO_HARDWARE_CURSORS)"
+gtk_renderer="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.cage.environment.GSK_RENDERER)"
+cage_extra_args="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.cage.extraArguments)"
 default_unit="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.systemd.defaultUnit)"
 ly_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.displayManager.ly.enable)"
 kmscon_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.kmscon.enable)"
@@ -137,6 +141,10 @@ font_packages="$(nix eval --json .#nixosConfigurations.yohaku-live.config.fonts.
 [[ "$installer_user_normal" == "true" ]] || { printf '失敗: Live ISO標準ユーザーnixosが通常ユーザーとして存在しません。\n' >&2; exit 1; }
 [[ "$niri_enabled" == "false" ]] || { printf '失敗: Live ISOに通常デスクトップ用Niriが読み込まれています。\n' >&2; exit 1; }
 [[ "$cage_input_override" == "1" ]] || { printf '失敗: Cageの入力デバイス待機回避が設定されていません。\n' >&2; exit 1; }
+[[ "$cage_renderer" == "pixman" ]] || { printf '失敗: Cageのソフトウェア描画が設定されていません。\n' >&2; exit 1; }
+[[ "$cage_cursor" == "1" ]] || { printf '失敗: ソフトウェアカーソルが設定されていません。\n' >&2; exit 1; }
+[[ "$gtk_renderer" == "cairo" ]] || { printf '失敗: GTK4のCairo描画が設定されていません。\n' >&2; exit 1; }
+[[ "$cage_extra_args" == *'"-D"'* && "$cage_extra_args" == *'"-s"'* ]] || { printf '失敗: CageのデバッグログまたはTTY切り替えが有効ではありません。\n' >&2; exit 1; }
 [[ "$default_unit" == "graphical.target" ]] || { printf '失敗: Live ISOの起動先がgraphical.targetではありません。\n' >&2; exit 1; }
 [[ "$cage_program" == *"yohaku-installer-gui"* ]] || { printf '失敗: CageがGTK4インストーラーを起動する設定ではありません。\n' >&2; exit 1; }
 [[ "$ly_enabled" == "false" ]] || { printf '失敗: Live ISOでLyが無効になっていません。\n' >&2; exit 1; }
@@ -190,6 +198,12 @@ cat <<EOF
   4. ディスク選択画面にQEMUの40 GiB仮想ディスクが表示される
   5. ディスクを選択しても書き込みが行われない
   6. マウスとキーボードの両方で操作できる
+  7. 画面が出ない場合は Ctrl+Alt+F2 でTTY2へ切り替え、Cageのログを確認できる
+
+画面が出ない場合の診断:
+  ログインユーザー: nixos（パスワードなし）
+  systemctl status cage-tty1.service
+  journalctl -b -u cage-tty1.service --no-pager
 
 GUIが終了した後、従来のインストール処理を起動する場合は次を実行します。
   yohaku-install
