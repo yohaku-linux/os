@@ -1,0 +1,274 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$repo_root"
+
+printf 'Flake入力を固定しています...\n'
+if [[ ! -f flake.lock ]]; then
+  nix flake lock
+fi
+
+printf 'RatatuiプレビューとLive ISOの設定を確認しています...\n'
+bash -n scripts/test-live-iso
+bash -n scripts/yohaku-install
+
+[[ -f installer-ui/Cargo.toml && -f installer-ui/Cargo.lock ]] || {
+  printf '失敗: RatatuiのCargoマニフェストまたはロックファイルがありません。\n' >&2
+  exit 1
+}
+grep -Fq 'ratatui = ' installer-ui/Cargo.toml || {
+  printf '失敗: Ratatui依存関係がありません。\n' >&2
+  exit 1
+}
+grep -Fq 'crossterm = ' installer-ui/Cargo.toml || {
+  printf '失敗: Crossterm依存関係がありません。\n' >&2
+  exit 1
+}
+for screen in Network Timezone Account Hostname Disk Summary; do
+  grep -Fq "Screen::$screen" installer-ui/src/main.rs || {
+    printf '失敗: Ratatuiインストーラーに%s画面がありません。\n' "$screen" >&2
+    exit 1
+  }
+done
+grep -Fq '設定内容の確認' installer-ui/src/main.rs || {
+  printf '失敗: 最終確認画面がありません。\n' >&2
+  exit 1
+}
+grep -Fq 'nmtui' installer-ui/src/main.rs || {
+  printf '失敗: TUIからネットワーク設定を開けません。\n' >&2
+  exit 1
+}
+grep -Fq 'valid_username' installer-ui/src/main.rs || {
+  printf '失敗: ユーザー名の入力検証がありません。\n' >&2
+  exit 1
+}
+grep -Fq 'valid_hostname' installer-ui/src/main.rs || {
+  printf '失敗: PC名の入力検証がありません。\n' >&2
+  exit 1
+}
+if grep -Fq 'ネットワーク接続を確認してから次へ進んでください。' installer-ui/src/main.rs; then
+  printf '失敗: ネットワーク確認に失敗すると設定画面から進めなくなります。\n' >&2
+  exit 1
+fi
+grep -Fq 'ネットワーク未接続です。設定を続けられますが' installer-ui/src/main.rs || {
+  printf '失敗: 未接続で続行する場合の注意表示がありません。\n' >&2
+  exit 1
+}
+grep -Fq 'if ! network_available' scripts/yohaku-install || {
+  printf '失敗: 実インストール開始時のネットワーク必須チェックがありません。\n' >&2
+  exit 1
+}
+grep -Fq 'draw_input_field' installer-ui/src/main.rs || {
+  printf '失敗: 統一された入力フィールドがありません。\n' >&2
+  exit 1
+}
+grep -Fq 'centered_area' installer-ui/src/main.rs || {
+  printf '失敗: 画面幅に応じたカード配置がありません。\n' >&2
+  exit 1
+}
+grep -Fq 'draw_section' installer-ui/src/main.rs || {
+  printf '失敗: 余白を使ったセクション描画がありません。\n' >&2
+  exit 1
+}
+grep -Fq 'const BACKGROUND: Color = Color::Rgb(255, 255, 255)' installer-ui/src/main.rs || {
+  printf '失敗: インストーラーの背景が白になっていません。\n' >&2
+  exit 1
+}
+if grep -Eq 'draw_gloss_panel|PANEL_SHADOW|PANEL_BORDER|draw_aurora_rule|draw_aurora_background' installer-ui/src/main.rs; then
+  printf '失敗: カードや影、装飾的な背景が残っています。\n' >&2
+  exit 1
+fi
+if grep -Eq 'draw_aurora_rule|draw_aurora_background' installer-ui/src/main.rs; then
+  printf '失敗: 古い横線・帯状の背景装飾が残っています。\n' >&2
+  exit 1
+fi
+if grep -Eq 'draw_controls|fn controls\(self\)' installer-ui/src/main.rs; then
+  printf '失敗: 画面下部のキー操作案内が残っています。\n' >&2
+  exit 1
+fi
+grep -Fq '"*".repeat' installer-ui/src/main.rs || {
+  printf '失敗: パスワードの伏せ字にASCII記号を使用していません。\n' >&2
+  exit 1
+}
+grep -Fq 'thread::spawn' installer-ui/src/main.rs || {
+  printf '失敗: ネットワーク確認がバックグラウンド実行ではありません。\n' >&2
+  exit 1
+}
+grep -Fq 'event::poll(Duration::from_millis(100))' installer-ui/src/main.rs || {
+  printf '失敗: TUIの入力イベントが定期的にポーリングされていません。\n' >&2
+  exit 1
+}
+grep -Fq 'network_checking' installer-ui/src/main.rs || {
+  printf '失敗: ネットワーク確認中の状態表示がありません。\n' >&2
+  exit 1
+}
+grep -Fq 'pkgs.curl' nixos/iso/installer.nix || {
+  printf '失敗: ネットワーク確認用curlがLive ISOに含まれていません。\n' >&2
+  exit 1
+}
+grep -Fq 'pkgs.networkmanager' nixos/iso/installer.nix || {
+  printf '失敗: nmtuiを提供するNetworkManagerがLive ISOに含まれていません。\n' >&2
+  exit 1
+}
+if grep -Eq 'Command::new\("(parted|mkfs|nixos-install)"\)' installer-ui/src/main.rs; then
+  printf '失敗: プレビューから直接ディスク変更やインストールを実行しないでください。\n' >&2
+  exit 1
+fi
+grep -Fq 'timedatectl' installer-ui/src/main.rs || {
+  printf '失敗: システムのタイムゾーン一覧を取得していません。\n' >&2
+  exit 1
+}
+grep -Fq 'prioritize_timezones' installer-ui/src/main.rs || {
+  printf '失敗: Asia/Tokyoを先頭にする並び替え処理がありません。\n' >&2
+  exit 1
+}
+grep -Fq '"Asia/Tokyo"' installer-ui/src/main.rs || {
+  printf '失敗: Asia/Tokyoが優先タイムゾーンに設定されていません。\n' >&2
+  exit 1
+}
+if grep -Eq 'timezone_query|visible_timezone_indices' installer-ui/src/main.rs; then
+  printf '失敗: タイムゾーン画面に検索機能が残っています。\n' >&2
+  exit 1
+fi
+grep -Fq 'pkgs.systemd' nixos/iso/installer.nix || {
+  printf '失敗: タイムゾーン一覧を提供するsystemdがLive ISOに含まれていません。\n' >&2
+  exit 1
+}
+if grep -Eq 'fn draw_gloss_bar|fn draw_footer|const TIMEZONES' installer-ui/src/main.rs; then
+  printf '失敗: 削除済みの装飾帯・操作案内、または固定タイムゾーン一覧が残っています。\n' >&2
+  exit 1
+fi
+if grep -Fq 'Paragraph::new("YOHAKU LINUX")' installer-ui/src/main.rs; then
+  printf '失敗: ようこそ画面に重複した中央ロゴが残っています。\n' >&2
+  exit 1
+fi
+grep -Fq 'yohaku-installer-preview' nixos/iso/installer.nix || {
+  printf '失敗: Live ISOにRatatuiプレビューが含まれていません。\n' >&2
+  exit 1
+}
+grep -Fq 'yohaku-installer-preview' nixos/iso/live.nix || {
+  printf '失敗: Live ISO起動時にRatatuiプレビューが起動しません。\n' >&2
+  exit 1
+}
+grep -Fq 'parse_lsblk_pairs' installer-ui/src/main.rs || {
+  printf '失敗: ディスク情報の読み取り処理がありません。\n' >&2
+  exit 1
+}
+grep -Fq -- '"--bytes"' installer-ui/src/main.rs || {
+  printf '失敗: ディスク容量をバイト単位で読み取っていません。\n' >&2
+  exit 1
+}
+qemu_command="$(sed -n '/^nix shell nixpkgs#qemu --command qemu-system-x86_64 /,$p' scripts/test-live-iso)"
+grep -Fq -- '-device virtio-vga-gl' <<<"$qemu_command" || {
+  printf '失敗: 以前に表示確認できたvirtio-vga-glデバイスを使用していません。\n' >&2
+  exit 1
+}
+grep -Fq -- '-display gtk,gl=on' <<<"$qemu_command" || {
+  printf '失敗: QEMUのGTK OpenGL表示が有効になっていません。\n' >&2
+  exit 1
+}
+if grep -Fq -- '-vga none' <<<"$qemu_command"; then
+  printf '失敗: 明示的なVGAデバイスと同時に標準VGAを無効化しないでください。\n' >&2
+  exit 1
+fi
+if grep -Eq -- 'virtio-vga-gl,xres=|zoom-to-fit=' <<<"$qemu_command"; then
+  printf '失敗: QEMU画面の解像度または拡大率が固定されています。\n' >&2
+  exit 1
+fi
+if grep -Eq 'READ ONLY|DESIGN PREVIEW|draw_progress' installer-ui/src/main.rs; then
+  printf '失敗: 不要な状態ラベルまたは左側のステップ一覧が残っています。\n' >&2
+  exit 1
+fi
+grep -Fq 'ERASE $INSTALL_DISK' scripts/yohaku-install || {
+  printf '失敗: 既存インストーラーのディスク消去確認が見つかりません。\n' >&2
+  exit 1
+}
+
+autologin_user="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.getty.autologinUser)"
+autologin_once="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.getty.autologinOnce)"
+ly_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.displayManager.ly.enable)"
+kmscon_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.kmscon.enable)"
+kmscon_font="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.kmscon.config.font-name)"
+kmscon_font_size="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.kmscon.config.font-size)"
+kmscon_palette="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.kmscon.config.palette)"
+fontconfig_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.fonts.fontconfig.enable)"
+font_packages="$(nix eval --json .#nixosConfigurations.yohaku-live.config.fonts.packages)"
+login_script="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.programs.bash.loginShellInit)"
+
+[[ "$autologin_user" == "root" ]] || { printf '失敗: 自動ログインユーザーがrootではありません。\n' >&2; exit 1; }
+[[ "$autologin_once" == "false" ]] || { printf '失敗: KMSCON自動ログイン設定を確認できません。\n' >&2; exit 1; }
+[[ "$ly_enabled" == "false" ]] || { printf '失敗: Live ISOでLyが無効になっていません。\n' >&2; exit 1; }
+[[ "$kmscon_enabled" == "true" ]] || { printf '失敗: KMSCONが有効になっていません。\n' >&2; exit 1; }
+[[ "$kmscon_font" == "Noto Sans Mono CJK JP" ]] || { printf '失敗: 日本語フォントが設定されていません。\n' >&2; exit 1; }
+[[ "$kmscon_font_size" == "20" ]] || { printf '失敗: KMSCONのフォントサイズが20pxではありません。\n' >&2; exit 1; }
+grep -Fq 'noto-fonts-cjk-sans' <<<"$font_packages" || { printf '失敗: Noto CJKフォントがLive ISOに含まれていません。\n' >&2; exit 1; }
+[[ "$kmscon_palette" == "base16-light" ]] || { printf '失敗: KMSCONライトパレットが設定されていません。\n' >&2; exit 1; }
+[[ "$fontconfig_enabled" == "true" ]] || { printf '失敗: KMSCON用fontconfigが有効になっていません。\n' >&2; exit 1; }
+grep -Fq 'yohaku-installer-preview' <<<"$login_script" || { printf '失敗: ログイン時にプレビューを起動する設定がありません。\n' >&2; exit 1; }
+
+printf '設定チェックに成功しました。\n'
+printf 'Live ISOをビルドしています...\n'
+nix build --cores 2 --max-jobs 1 .#iso -L
+
+iso="$(find -L result/iso -maxdepth 1 -type f -name '*.iso' -print -quit)"
+[[ -n "$iso" && -f "$iso" ]] || { printf '失敗: ビルドしたISOが見つかりません。\n' >&2; exit 1; }
+
+printf 'UEFIファームウェアを準備しています...\n'
+ovmf_out="$(nix build nixpkgs#OVMF.fd --no-link --print-out-paths)"
+ovmf_fd="$ovmf_out/FV/OVMF.fd"
+[[ -f "$ovmf_fd" ]] || { printf '失敗: OVMF.fd が見つかりません: %s\n' "$ovmf_fd" >&2; exit 1; }
+
+disk="$(printenv YOHAKU_TEST_DISK 2>/dev/null || true)"
+if [[ -z "$disk" ]]; then
+  cache_home="$(printenv XDG_CACHE_HOME 2>/dev/null || true)"
+  if [[ -z "$cache_home" ]]; then
+    cache_home="$HOME/.cache"
+  fi
+  disk="$cache_home/yohaku-linux/test-disk.qcow2"
+fi
+mkdir -p "$(dirname "$disk")"
+
+if [[ ! -f "$disk" ]]; then
+  printf 'QEMU用の40 GiB仮想ディスクを作成しています: %s\n' "$disk"
+  nix shell nixpkgs#qemu --command qemu-img create -f qcow2 "$disk" 40G
+else
+  printf '既存のQEMUテストディスクを使用します: %s\n' "$disk"
+fi
+
+cat <<EOF
+
+これからUEFIモードでLive ISOを起動します。
+
+確認すること:
+  1. 起動後、白を基調にしたRatatuiプレビューが表示される
+  2. ようこそ・ネットワーク・タイムゾーン・アカウント・PC名・ディスク・最終確認の7画面を移動できる
+  3. ネットワーク画面からnmtuiを開き、戻って接続を再確認できる
+  4. ユーザー名・パスワード・PC名を入力して検証できる
+  5. ディスク選択画面にQEMUの40 GiB仮想ディスクが表示される
+  6. 最終確認まで進んでもディスクへの書き込みが行われない
+  7. Qキーで終了するとrootシェルに戻る
+
+プレビュー終了後、従来のインストール処理を起動する場合は次を実行します。
+  yohaku-install
+
+実際のインストールはまだプレビューに接続していません。物理ディスクではテストしないでください。
+QEMUの仮想ディスク:
+  $disk
+
+EOF
+
+nix shell nixpkgs#qemu --command qemu-system-x86_64 \
+  -enable-kvm \
+  -machine q35 \
+  -bios "$ovmf_fd" \
+  -m 4096 \
+  -smp 4 \
+  -device qemu-xhci,id=xhci \
+  -device usb-tablet,bus=xhci.0 \
+  -device virtio-vga-gl \
+  -display gtk,gl=on \
+  -nic user,model=virtio-net-pci \
+  -drive "file=$disk,if=virtio,format=qcow2" \
+  -cdrom "$iso" \
+  -boot order=d
