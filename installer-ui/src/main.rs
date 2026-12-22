@@ -10,15 +10,15 @@ use std::{
 use crossterm::{
     event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
     execute,
-    terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
+    terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
 use ratatui::{
+    Frame, Terminal,
     backend::CrosstermBackend,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, List, ListItem, ListState, Paragraph, Wrap},
-    Frame, Terminal,
 };
 
 const MIN_DISK_BYTES: u64 = 20 * 1024 * 1024 * 1024;
@@ -71,7 +71,6 @@ impl Screen {
             Self::Summary => "設定内容の確認",
         }
     }
-
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -190,7 +189,9 @@ impl App {
             if self.screen == Screen::Network {
                 self.notice = Some(match result {
                     Some(true) => "インターネット接続を確認しました。".to_owned(),
-                    Some(false) => "接続を確認できません。ネットワーク設定を確認してください。".to_owned(),
+                    Some(false) => {
+                        "接続を確認できません。ネットワーク設定を確認してください。".to_owned()
+                    }
                     None => "ネットワークの確認に失敗しました。".to_owned(),
                 });
             }
@@ -202,9 +203,7 @@ impl App {
             return AppAction::None;
         }
 
-        if key.code == KeyCode::Char('c')
-            && key.modifiers.contains(KeyModifiers::CONTROL)
-        {
+        if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
             return AppAction::Quit;
         }
 
@@ -329,7 +328,8 @@ impl App {
                         self.selected_disk = Some(disk.path.clone());
                         self.screen = Screen::Summary;
                     } else {
-                        self.notice = Some("インストール先にできるディスクがありません。".to_owned());
+                        self.notice =
+                            Some("インストール先にできるディスクがありません。".to_owned());
                     }
                 }
                 _ => {}
@@ -365,15 +365,17 @@ impl App {
                 if valid_password(&self.password) {
                     self.account_field = AccountField::ConfirmPassword;
                 } else {
-                    self.notice =
-                        Some("パスワードを入力してください。コロン（:）は使用できません。".to_owned());
+                    self.notice = Some(
+                        "パスワードを入力してください。コロン（:）は使用できません。".to_owned(),
+                    );
                 }
             }
             AccountField::ConfirmPassword => {
                 if self.password == self.password_confirmation {
                     self.screen = Screen::Hostname;
                 } else {
-                    self.notice = Some("パスワードが一致しません。もう一度入力してください。".to_owned());
+                    self.notice =
+                        Some("パスワードが一致しません。もう一度入力してください。".to_owned());
                     self.password_confirmation.clear();
                 }
             }
@@ -423,19 +425,11 @@ fn open_network_settings(
     app: &mut App,
 ) -> io::Result<()> {
     disable_raw_mode()?;
-    execute!(
-        io::stdout(),
-        LeaveAlternateScreen,
-        crossterm::cursor::Show
-    )?;
+    execute!(io::stdout(), LeaveAlternateScreen, crossterm::cursor::Show)?;
 
     let result = Command::new("nmtui").status();
 
-    execute!(
-        io::stdout(),
-        EnterAlternateScreen,
-        crossterm::cursor::Hide
-    )?;
+    execute!(io::stdout(), EnterAlternateScreen, crossterm::cursor::Hide)?;
     enable_raw_mode()?;
     terminal.clear()?;
 
@@ -467,11 +461,7 @@ fn prioritize_timezones(timezones: Vec<String>) -> Vec<String> {
         ordered.push(timezones[index].clone());
     }
 
-    ordered.extend(
-        timezones
-            .into_iter()
-            .filter(|timezone| timezone != FIRST),
-    );
+    ordered.extend(timezones.into_iter().filter(|timezone| timezone != FIRST));
     ordered
 }
 
@@ -512,9 +502,7 @@ fn valid_hostname(value: &str) -> bool {
     (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
         && bytes[bytes.len() - 1].is_ascii_alphanumeric()
         && bytes.iter().all(|character| {
-            character.is_ascii_lowercase()
-                || character.is_ascii_digit()
-                || *character == b'-'
+            character.is_ascii_lowercase() || character.is_ascii_digit() || *character == b'-'
         })
 }
 
@@ -529,11 +517,7 @@ impl Drop for TerminalGuard {
 
 fn main() -> io::Result<()> {
     enable_raw_mode()?;
-    execute!(
-        io::stdout(),
-        EnterAlternateScreen,
-        crossterm::cursor::Hide
-    )?;
+    execute!(io::stdout(), EnterAlternateScreen, crossterm::cursor::Hide)?;
     let _guard = TerminalGuard;
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     let mut app = App::new();
@@ -577,7 +561,11 @@ fn draw(frame: &mut Frame<'_>, app: &App) {
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .margin(2)
-        .constraints([Constraint::Length(1), Constraint::Length(2), Constraint::Min(6)])
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(2),
+            Constraint::Min(6),
+        ])
         .split(area);
     draw_header(frame, sections[0], app.screen);
 
@@ -614,8 +602,11 @@ fn centered_area(area: Rect, max_width: u16) -> Rect {
 
 fn draw_section(frame: &mut Frame<'_>, area: Rect, title: &str) -> Rect {
     frame.render_widget(
-        Paragraph::new(title)
-            .style(Style::default().fg(Palette::MUTED).add_modifier(Modifier::BOLD)),
+        Paragraph::new(title).style(
+            Style::default()
+                .fg(Palette::MUTED)
+                .add_modifier(Modifier::BOLD),
+        ),
         Rect {
             x: area.x,
             y: area.y,
@@ -642,11 +633,15 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
         Paragraph::new(Line::from(vec![
             Span::styled(
                 "YOHAKU",
-                Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(Palette::INK)
+                    .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
                 "  LINUX",
-                Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(Palette::INK)
+                    .add_modifier(Modifier::BOLD),
             ),
             Span::styled("  INSTALLER", Style::default().fg(Palette::MUTED)),
         ])),
@@ -656,13 +651,17 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
     let stage = if screen == Screen::Welcome {
         Line::from(Span::styled(
             "WELCOME",
-            Style::default().fg(Palette::MUTED).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(Palette::MUTED)
+                .add_modifier(Modifier::BOLD),
         ))
     } else {
         Line::from(vec![
             Span::styled(
                 format!("{:02} / 07", screen.number()),
-                Style::default().fg(Palette::SAPPHIRE).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(Palette::SAPPHIRE)
+                    .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
                 format!("  {}", screen.stage_label()),
@@ -670,7 +669,10 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
             ),
         ])
     };
-    frame.render_widget(Paragraph::new(stage).alignment(Alignment::Right), columns[1]);
+    frame.render_widget(
+        Paragraph::new(stage).alignment(Alignment::Right),
+        columns[1],
+    );
 }
 
 fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
@@ -696,7 +698,11 @@ fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
 
     frame.render_widget(
         Paragraph::new("余白から、はじめよう。")
-            .style(Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD))
+            .style(
+                Style::default()
+                    .fg(Palette::INK)
+                    .add_modifier(Modifier::BOLD),
+            )
             .alignment(Alignment::Center),
         sections[1],
     );
@@ -715,26 +721,32 @@ fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
     );
     frame.render_widget(
         Paragraph::new("Enter を押して開始")
-            .style(Style::default().fg(Palette::SAPPHIRE).add_modifier(Modifier::BOLD))
+            .style(
+                Style::default()
+                    .fg(Palette::SAPPHIRE)
+                    .add_modifier(Modifier::BOLD),
+            )
             .alignment(Alignment::Center),
         sections[4],
     );
 }
 
-fn draw_page_heading(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    title: &str,
-    description: &str,
-) -> Rect {
+fn draw_page_heading(frame: &mut Frame<'_>, area: Rect, title: &str, description: &str) -> Rect {
     let sections = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(2), Constraint::Length(2), Constraint::Min(1)])
+        .constraints([
+            Constraint::Length(2),
+            Constraint::Length(2),
+            Constraint::Min(1),
+        ])
         .split(area);
 
     frame.render_widget(
-        Paragraph::new(title)
-            .style(Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD)),
+        Paragraph::new(title).style(
+            Style::default()
+                .fg(Palette::INK)
+                .add_modifier(Modifier::BOLD),
+        ),
         sections[0],
     );
     frame.render_widget(
@@ -910,14 +922,7 @@ fn draw_hostname(frame: &mut Frame<'_>, area: Rect, app: &App) {
         .constraints([Constraint::Length(3), Constraint::Length(2)])
         .split(panel_area);
 
-    draw_input_field(
-        frame,
-        fields[0],
-        "ホスト名",
-        &app.hostname,
-        "yohaku",
-        true,
-    );
+    draw_input_field(frame, fields[0], "ホスト名", &app.hostname, "yohaku", true);
 
     frame.render_widget(
         Paragraph::new("小文字英数字とハイフンを使用できます。")
@@ -943,8 +948,16 @@ fn draw_input_field(
     frame.render_widget(
         Paragraph::new(label).style(
             Style::default()
-                .fg(if active { Palette::SAPPHIRE } else { Palette::MUTED })
-                .add_modifier(if active { Modifier::BOLD } else { Modifier::empty() }),
+                .fg(if active {
+                    Palette::SAPPHIRE
+                } else {
+                    Palette::MUTED
+                })
+                .add_modifier(if active {
+                    Modifier::BOLD
+                } else {
+                    Modifier::empty()
+                }),
         ),
         label_area,
     );
@@ -974,7 +987,11 @@ fn draw_input_field(
     let text_style = if value.is_empty() {
         Style::default().fg(Palette::MUTED)
     } else {
-        Style::default().fg(if active { Palette::SAPPHIRE } else { Palette::INK })
+        Style::default().fg(if active {
+            Palette::SAPPHIRE
+        } else {
+            Palette::INK
+        })
     };
     let display = if value.is_empty() {
         format!("{placeholder}{}", if active { "▏" } else { "" })
@@ -1067,9 +1084,11 @@ fn draw_disks(frame: &mut Frame<'_>, area: Rect, app: &App) {
     }
 
     frame.render_widget(
-        Paragraph::new("USB接続・リムーバブルディスクと20 GiB未満のディスクは候補から除外しています。")
-            .style(Style::default().fg(Palette::MUTED))
-            .wrap(Wrap { trim: false }),
+        Paragraph::new(
+            "USB接続・リムーバブルディスクと20 GiB未満のディスクは候補から除外しています。",
+        )
+        .style(Style::default().fg(Palette::MUTED))
+        .wrap(Wrap { trim: false }),
         sections[1],
     );
 }
@@ -1089,7 +1108,10 @@ fn draw_summary(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let rows = vec![
         Line::from(vec![
             Span::styled("タイムゾーン       ", Style::default().fg(Palette::MUTED)),
-            Span::styled(app.selected_timezone.as_str(), Style::default().fg(Palette::INK)),
+            Span::styled(
+                app.selected_timezone.as_str(),
+                Style::default().fg(Palette::INK),
+            ),
         ]),
         Line::from(vec![
             Span::styled("ユーザー名         ", Style::default().fg(Palette::MUTED)),
@@ -1101,11 +1123,18 @@ fn draw_summary(frame: &mut Frame<'_>, area: Rect, app: &App) {
         ]),
         Line::from(vec![
             Span::styled("インストール先     ", Style::default().fg(Palette::MUTED)),
-            Span::styled(disk, Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                disk,
+                Style::default()
+                    .fg(Palette::INK)
+                    .add_modifier(Modifier::BOLD),
+            ),
         ]),
         Line::from(Span::styled(
             "選択したディスクの内容は、実際のインストール時に消去されます。",
-            Style::default().fg(Palette::ERROR).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(Palette::ERROR)
+                .add_modifier(Modifier::BOLD),
         )),
         Line::from(Span::styled(
             "現在は画面と入力の確認段階です。ディスクへの書き込みは行いません。",
@@ -1240,7 +1269,10 @@ mod tests {
             r#"NAME="/dev/vda" SIZE="42949672960" MODEL="QEMU HARDDISK" TYPE="disk" RM="0" TRAN="""#,
         );
         assert_eq!(fields.get("NAME").map(String::as_str), Some("/dev/vda"));
-        assert_eq!(fields.get("MODEL").map(String::as_str), Some("QEMU HARDDISK"));
+        assert_eq!(
+            fields.get("MODEL").map(String::as_str),
+            Some("QEMU HARDDISK")
+        );
         assert_eq!(fields.get("TRAN").map(String::as_str), Some(""));
     }
 
