@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+cd "$(dirname "$0")/.."
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/local"
+
+# Read only the installer heredocs. Never execute installer code or probe disks.
+template() {
+  awk -v target="/mnt/etc/nixos/$1" '
+    $1 == "cat" && $2 == ">" target { printing = 1; next }
+    printing && $0 == "NIX" { exit }
+    printing { print }
+  ' scripts/yohaku-install
+}
+
+template flake.nix >"$tmp/flake.nix"
+template configuration.nix >"$tmp/configuration.nix"
+cat >"$tmp/hardware-configuration.nix" <<'NIX'
+{
+  fileSystems."/" = { device = "/dev/vda2"; fsType = "ext4"; };
+  fileSystems."/boot" = { device = "/dev/vda1"; fsType = "vfat"; };
+  # Reproduce main's normal-priority setting even if local defaults change.
+  time.timeZone = "Asia/Tokyo";
+}
+NIX
+
+for zone in Asia/Tokyo Europe/London; do
+  # shellcheck disable=SC2016
+  template local/system.nix | sed \
+    -e 's/$username/testuser/g' -e 's/$host_name/testhost/g' \
+    -e "s|\$timezone|$zone|g" >"$tmp/local/system.nix"
+
+  # Supply the project's locked inputs to the generated flake offline.
+  # shellcheck disable=SC2016
+  FIXTURE="$tmp" ZONE="$zone" nix eval --impure --raw --expr '
+    let
+      yohaku = builtins.getFlake (toString ./.);
+      flake = import (builtins.toPath (builtins.getEnv "FIXTURE") + "/flake.nix");
+      installed = flake.outputs { inherit yohaku; inherit (yohaku.inputs) nixpkgs; };
+      cfg = installed.nixosConfigurations.yohaku.config;
+    in
+    assert flake.inputs.yohaku.url == "github:yohaku-linux/os/main";
+    assert cfg.time.timeZone == builtins.getEnv "ZONE";
+    assert cfg.boot.loader.systemd-boot.enable;
+    assert cfg.boot.loader.efi.canTouchEfiVariables;
+    assert !cfg.boot.loader.grub.enable;
+    "${cfg.time.timeZone} ${cfg.system.build.toplevel.drvPath}\n"
+  '
+done

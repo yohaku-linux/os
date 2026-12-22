@@ -9,7 +9,7 @@ if [[ ! -f flake.lock ]]; then
   nix flake lock
 fi
 
-printf 'RatatuiプレビューとLive ISOの設定を確認しています...\n'
+printf 'GUI・TUIとLive ISOの設定を確認しています...\n'
 bash -n scripts/test-live-iso
 bash -n scripts/yohaku-install
 
@@ -17,6 +17,21 @@ bash -n scripts/yohaku-install
   printf '失敗: RatatuiのCargoマニフェストまたはロックファイルがありません。\n' >&2
   exit 1
 }
+[[ -s installer-ui/logo.png && -s installer-ui/src/gui.rs ]]
+grep -Fq 'gtk = ' installer-ui/Cargo.toml
+grep -Fq 'Yohaku Linuxへようこそ' installer-ui/src/gui.rs
+grep -Fq 'ui.show(Screen::Network);' installer-ui/src/gui.rs
+grep -Fq 'connect_row_activated' installer-ui/src/gui.rs
+grep -Fq 'その他の地域' installer-ui/src/gui.rs
+grep -Fq 'if page == Screen::Summary {' installer-ui/src/gui.rs
+[[ "$(grep -c 'set_text(ERASE_WARNING)' installer-ui/src/gui.rs)" == 1 ]]
+grep -Fq 'app.recheck();' installer-ui/src/gui.rs
+grep -Fq 'app.advance_account();' installer-ui/src/gui.rs
+grep -Fq -- '--gui' nixos/iso/installer.nix
+if grep -Eq 'yohaku-install"|nixos-install|parted|mkfs' installer-ui/src/gui.rs; then
+  printf '失敗: GUIから書き込み処理を起動しないでください。\n' >&2
+  exit 1
+fi
 grep -Fq 'ratatui = ' installer-ui/Cargo.toml || {
   printf '失敗: Ratatui依存関係がありません。\n' >&2
   exit 1
@@ -185,6 +200,10 @@ grep -Fq 'ERASE $INSTALL_DISK' scripts/yohaku-install || {
   exit 1
 }
 
+[[ "$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.cage.enable)" == true ]]
+for event in OnSuccess OnFailure; do
+  [[ "$(nix eval --raw ".#nixosConfigurations.yohaku-live.config.systemd.services.cage-tty1.unitConfig.$event")" == kmsconvt@tty1.service ]]
+done
 autologin_user="$(nix eval --raw .#nixosConfigurations.yohaku-live.config.services.getty.autologinUser)"
 autologin_once="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.getty.autologinOnce)"
 ly_enabled="$(nix eval --json .#nixosConfigurations.yohaku-live.config.services.displayManager.ly.enable)"
@@ -241,13 +260,13 @@ cat <<EOF
 これからUEFIモードでLive ISOを起動します。
 
 確認すること:
-  1. 起動後、白を基調にしたRatatuiプレビューが表示される
-  2. ようこそ・ネットワーク・タイムゾーン・アカウント・PC名・ディスク・最終確認の7画面を移動できる
-  3. ネットワーク画面からnmtuiを開き、戻って接続を再確認できる
-  4. ユーザー名・パスワード・PC名を入力して検証できる
-  5. ディスク選択画面にQEMUの40 GiB仮想ディスクが表示される
+  1. 歓迎画面が約3秒またはEnter・クリックで接続画面に切り替わる
+  2. ネットワーク・タイムゾーン・アカウント・PC名・ディスク・最終確認の6画面を移動できる
+  3. 接続済みでも設定を変更でき、再判定だけで次に進まない
+  4. 東京の選択と他地域の検索、ユーザー名・パスワード・PC名の入力を試せる
+  5. 40 GiB仮想ディスクを明示選択し、消去警告が最終確認だけに表示される
   6. 最終確認まで進んでもディスクへの書き込みが行われない
-  7. Qキーで終了するとrootシェルに戻る
+  7. GUIの起動に失敗した場合はTUIが起動する
 
 プレビュー終了後、従来のインストール処理を起動する場合は次を実行します。
   yohaku-install

@@ -99,8 +99,9 @@ impl AccountField {
     }
 }
 
-#[derive(Clone)]
+#[derive(PartialEq, Eq)]
 struct Disk {
+    sequence: u64,
     path: String,
     bytes: u64,
     model: String,
@@ -133,13 +134,17 @@ struct App {
     network_check: Option<Receiver<bool>>,
     disk_index: usize,
     disks: Vec<Disk>,
-    selected_disk: Option<String>,
+    uefi: bool,
+    disk_check: Result<(), &'static str>,
     notice: Option<String>,
 }
 
 impl App {
     fn new() -> Self {
-        let timezones = load_timezones();
+        Self::with_choices(load_timezones(), Vec::new())
+    }
+
+    fn with_choices(timezones: Vec<String>, disks: Vec<Disk>) -> Self {
         let timezone_index = timezones
             .iter()
             .position(|timezone| timezone == "Asia/Tokyo")
@@ -159,10 +164,29 @@ impl App {
             network_checking: false,
             network_check: None,
             disk_index: 0,
-            disks: load_disks(),
-            selected_disk: None,
+            disks,
+            uefi: false,
+            disk_check: Err(UNKNOWN),
             notice: None,
         }
+    }
+
+    fn refresh_disks(&mut self) {
+        self.disk_index = 0;
+        self.disks = load_disks().unwrap_or_else(|_| {
+            self.notice = Some(UNKNOWN.to_owned());
+            Vec::new()
+        });
+    }
+
+    fn recheck(&mut self) {
+        self.refresh_network();
+        self.uefi = std::path::Path::new("/sys/firmware/efi").is_dir();
+        self.disk_check = self
+            .disks
+            .get(self.disk_index)
+            .ok_or(UNKNOWN)
+            .and_then(check_disk);
     }
 
     fn refresh_network(&mut self) {
@@ -187,12 +211,8 @@ impl App {
             self.network_check = None;
             self.network_checking = false;
             self.network_connected = result.unwrap_or(false);
-            if self.screen == Screen::Network {
-                self.notice = Some(match result {
-                    Some(true) => "インターネット接続を確認しました。".to_owned(),
-                    Some(false) => "接続を確認できません。ネットワーク設定を確認してください。".to_owned(),
-                    None => "ネットワークの確認に失敗しました。".to_owned(),
-                });
+            if self.screen == Screen::Network && result.is_none() {
+                self.notice = Some("ネットワークの確認に失敗しました。".to_owned());
             }
         }
     }
@@ -235,7 +255,7 @@ impl App {
                     self.screen = Screen::Timezone;
                     if !self.network_connected {
                         self.notice = Some(
-                            "ネットワーク未接続です。設定を続けられますが、実際のインストール開始前に接続が必要です。"
+                            "ネットワーク未接続です。設定を続けられますが、インストールには接続が必要です。"
                                 .to_owned(),
                         );
                     }
@@ -290,8 +310,7 @@ impl App {
                 KeyCode::Enter => {
                     if valid_hostname(&self.hostname) {
                         self.screen = Screen::Disk;
-                        self.disks = load_disks();
-                        self.disk_index = 0;
+                        self.refresh_disks();
                     } else {
                         self.notice = Some(
                             "PC名は小文字英数字で始まり、英小文字・数字・ハイフンを使用できます。"
@@ -319,15 +338,12 @@ impl App {
                     }
                 }
                 KeyCode::Char('r') | KeyCode::Char('R') => {
-                    self.disks = load_disks();
-                    self.disk_index = 0;
-                    self.selected_disk = None;
-                    self.notice = Some("ディスク一覧を更新しました。".to_owned());
+                    self.refresh_disks();
                 }
                 KeyCode::Enter => {
-                    if let Some(disk) = self.disks.get(self.disk_index) {
-                        self.selected_disk = Some(disk.path.clone());
+                    if self.disks.get(self.disk_index).is_some() {
                         self.screen = Screen::Summary;
+                        self.recheck();
                     } else {
                         self.notice = Some("インストール先にできるディスクがありません。".to_owned());
                     }
@@ -336,12 +352,7 @@ impl App {
             },
             Screen::Summary => match key.code {
                 KeyCode::Esc | KeyCode::Backspace => self.screen = Screen::Disk,
-                KeyCode::Enter => {
-                    self.notice = Some(
-                        "設定内容を確認しました。ディスクへの書き込み処理はまだ接続されていません。"
-                            .to_owned(),
-                    );
-                }
+                KeyCode::Enter | KeyCode::Char('r' | 'R') => self.recheck(),
                 _ => {}
             },
         }
@@ -350,25 +361,24 @@ impl App {
     }
 
     fn advance_account(&mut self) {
+        // Tab and arrow keys let users skip fields or revisit earlier values.
+        if !valid_username(&self.username) {
+            self.account_field = AccountField::Username;
+            self.notice = Some(
+                "ユーザー名は小文字英字または _ で始め、英小文字・数字・_・- を使用してください。"
+                    .to_owned(),
+            );
+            return;
+        }
+        if self.account_field != AccountField::Username && !valid_password(&self.password) {
+            self.account_field = AccountField::Password;
+            self.notice = Some("パスワードを入力してください。コロン（:）は使用できません。".to_owned());
+            return;
+        }
+
         match self.account_field {
-            AccountField::Username => {
-                if valid_username(&self.username) {
-                    self.account_field = AccountField::Password;
-                } else {
-                    self.notice = Some(
-                        "ユーザー名は小文字英字または _ で始め、英小文字・数字・_・- を使用してください。"
-                            .to_owned(),
-                    );
-                }
-            }
-            AccountField::Password => {
-                if valid_password(&self.password) {
-                    self.account_field = AccountField::ConfirmPassword;
-                } else {
-                    self.notice =
-                        Some("パスワードを入力してください。コロン（:）は使用できません。".to_owned());
-                }
-            }
+            AccountField::Username => self.account_field = AccountField::Password,
+            AccountField::Password => self.account_field = AccountField::ConfirmPassword,
             AccountField::ConfirmPassword => {
                 if self.password == self.password_confirmation {
                     self.screen = Screen::Hostname;
@@ -527,7 +537,12 @@ impl Drop for TerminalGuard {
     }
 }
 
+mod gui;
+
 fn main() -> io::Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("--gui") {
+        return gui::run();
+    }
     enable_raw_mode()?;
     execute!(
         io::stdout(),
@@ -574,6 +589,7 @@ fn draw(frame: &mut Frame<'_>, app: &App) {
         return;
     }
 
+    let area = centered_area(area, 88);
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .margin(2)
@@ -582,9 +598,13 @@ fn draw(frame: &mut Frame<'_>, app: &App) {
     draw_header(frame, sections[0], app.screen);
 
     if let Some(notice) = &app.notice {
+        let color = match app.screen {
+            Screen::Summary => Palette::SAPPHIRE,
+            _ => Palette::ERROR,
+        };
         frame.render_widget(
             Paragraph::new(notice.as_str())
-                .style(Style::default().fg(Palette::ERROR).bg(Palette::BACKGROUND))
+                .style(Style::default().fg(color).bg(Palette::BACKGROUND))
                 .alignment(Alignment::Left)
                 .wrap(Wrap { trim: false }),
             sections[1],
@@ -653,23 +673,16 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, screen: Screen) {
         columns[0],
     );
 
-    let stage = if screen == Screen::Welcome {
-        Line::from(Span::styled(
-            "WELCOME",
-            Style::default().fg(Palette::MUTED).add_modifier(Modifier::BOLD),
-        ))
-    } else {
-        Line::from(vec![
-            Span::styled(
-                format!("{:02} / 07", screen.number()),
-                Style::default().fg(Palette::SAPPHIRE).add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                format!("  {}", screen.stage_label()),
-                Style::default().fg(Palette::MUTED),
-            ),
-        ])
-    };
+    let stage = Line::from(vec![
+        Span::styled(
+            format!("{:02} / 07", screen.number()),
+            Style::default().fg(Palette::SAPPHIRE).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!("  {}", screen.stage_label()),
+            Style::default().fg(Palette::MUTED),
+        ),
+    ]);
     frame.render_widget(Paragraph::new(stage).alignment(Alignment::Right), columns[1]);
 }
 
@@ -701,20 +714,20 @@ fn draw_welcome(frame: &mut Frame<'_>, area: Rect) {
         sections[1],
     );
     frame.render_widget(
-        Paragraph::new("このPCにYohaku Linuxをインストールします。")
+        Paragraph::new("Yohaku Linux のセットアップを体験できます。")
             .style(Style::default().fg(Palette::MUTED))
             .alignment(Alignment::Center),
         sections[2],
     );
     frame.render_widget(
-        Paragraph::new("ネットワークからインストール先まで、必要なことだけを設定します。")
+        Paragraph::new("このプレビューではディスクに書き込みません。")
             .style(Style::default().fg(Palette::MUTED))
             .alignment(Alignment::Center)
             .wrap(Wrap { trim: false }),
         sections[3],
     );
     frame.render_widget(
-        Paragraph::new("Enter を押して開始")
+        Paragraph::new("Enter でセットアップを開始")
             .style(Style::default().fg(Palette::SAPPHIRE).add_modifier(Modifier::BOLD))
             .alignment(Alignment::Center),
         sections[4],
@@ -754,13 +767,11 @@ fn draw_network(frame: &mut Frame<'_>, area: Rect, app: &App) {
         "Yohaku Linuxのインストールにはインターネット接続が必要です。",
     );
 
-    let panel_area = centered_area(content, 84);
-
     let (status, status_color, description) = if app.network_checking {
         (
             "接続を確認しています",
             Palette::SAPPHIRE,
-            "ネットワーク設定を開く場合は N キー、接続を再確認する場合は R キーを押してください。",
+            "N で接続設定を開くか、Enter で次へ進めます。",
         )
     } else if app.network_connected {
         (
@@ -772,11 +783,11 @@ fn draw_network(frame: &mut Frame<'_>, area: Rect, app: &App) {
         (
             "接続を確認できません",
             Palette::ERROR,
-            "N キーでネットワーク設定を開き、R キーで接続を再確認できます。Enterキーで設定を続けられます。",
+            "N で接続設定、R で再確認、Enter で未接続のまま次へ。",
         )
     };
 
-    let panel_content = draw_section(frame, panel_area, "接続状態");
+    let panel_content = draw_section(frame, content, "接続状態");
 
     let status_line = Line::from(vec![
         Span::styled("● ", Style::default().fg(status_color)),
@@ -807,7 +818,7 @@ fn draw_timezones(frame: &mut Frame<'_>, area: Rect, app: &App) {
         frame,
         area,
         "タイムゾーン",
-        "このPCで使用する地域と時刻を設定します。日本で使用する場合は Asia/Tokyo を選択してください。",
+        "上下キーで地域を選び、Enter で決定します。日本は Asia/Tokyo です。",
     );
 
     if app.timezones.is_empty() {
@@ -819,8 +830,7 @@ fn draw_timezones(frame: &mut Frame<'_>, area: Rect, app: &App) {
         return;
     }
 
-    let list_area = centered_area(content, 68);
-    let list_area = draw_section(frame, list_area, "地域を選択");
+    let list_area = draw_section(frame, content, "地域を選択");
     let items = app
         .timezones
         .iter()
@@ -850,10 +860,8 @@ fn draw_account(frame: &mut Frame<'_>, area: Rect, app: &App) {
         frame,
         area,
         "ユーザーアカウント",
-        "ログインに使用するユーザー名とパスワードを設定します。",
+        "ログイン情報を入力し、Enter で次の項目に進みます。",
     );
-
-    let panel_area = centered_area(content, 84);
 
     let password_mask = "*".repeat(app.password.chars().count());
     let confirmation_mask = "*".repeat(app.password_confirmation.chars().count());
@@ -868,7 +876,7 @@ fn draw_account(frame: &mut Frame<'_>, area: Rect, app: &App) {
             Constraint::Length(3),
             Constraint::Min(0),
         ])
-        .split(panel_area);
+        .split(content);
 
     draw_input_field(
         frame,
@@ -901,14 +909,13 @@ fn draw_hostname(frame: &mut Frame<'_>, area: Rect, app: &App) {
         frame,
         area,
         "PCの名前",
-        "ネットワーク上でこのPCを識別する名前を設定します。",
+        "ネットワーク上で使う名前を入力し、Enter で次へ進みます。",
     );
 
-    let panel_area = centered_area(content, 84);
     let fields = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(3), Constraint::Length(2)])
-        .split(panel_area);
+        .split(content);
 
     draw_input_field(
         frame,
@@ -977,7 +984,7 @@ fn draw_input_field(
         Style::default().fg(if active { Palette::SAPPHIRE } else { Palette::INK })
     };
     let display = if value.is_empty() {
-        format!("{placeholder}{}", if active { "▏" } else { "" })
+        format!("{}{placeholder}", if active { "▏" } else { "" })
     } else {
         format!("{value}{}", if active { "▏" } else { "" })
     };
@@ -993,7 +1000,7 @@ fn draw_disks(frame: &mut Frame<'_>, area: Rect, app: &App) {
         frame,
         area,
         "インストール先",
-        "Yohaku Linuxをインストールするディスクを選択してください。",
+        "上下キーでディスクを選び、Enter で設定内容を確認します。",
     );
 
     let sections = Layout::default()
@@ -1001,15 +1008,14 @@ fn draw_disks(frame: &mut Frame<'_>, area: Rect, app: &App) {
         .constraints([Constraint::Min(5), Constraint::Length(2)])
         .split(content);
 
-    let list_area = centered_area(sections[0], 104);
-    let list_area = draw_section(frame, list_area, "利用可能なディスク");
+    let list_area = draw_section(frame, sections[0], "候補のディスク");
     let table_sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Min(1)])
         .split(list_area);
 
     frame.render_widget(
-        Paragraph::new("デバイス                    容量        モデル")
+        Paragraph::new("    デバイス                容量      モデル")
             .style(Style::default().fg(Palette::MUTED).bg(Palette::BACKGROUND)),
         table_sections[0],
     );
@@ -1067,7 +1073,7 @@ fn draw_disks(frame: &mut Frame<'_>, area: Rect, app: &App) {
     }
 
     frame.render_widget(
-        Paragraph::new("USB接続・リムーバブルディスクと20 GiB未満のディスクは候補から除外しています。")
+        Paragraph::new("R で一覧を更新  /  20 GiB 以上の固定ディスク（USB を除く）")
             .style(Style::default().fg(Palette::MUTED))
             .wrap(Wrap { trim: false }),
         sections[1],
@@ -1075,21 +1081,28 @@ fn draw_disks(frame: &mut Frame<'_>, area: Rect, app: &App) {
 }
 
 fn draw_summary(frame: &mut Frame<'_>, area: Rect, app: &App) {
-    let content = draw_page_heading(
-        frame,
-        area,
-        "設定内容の確認",
-        "インストールを始める前に、設定内容を確認してください。",
-    );
-
-    let summary_area = centered_area(content, 88);
-    let summary_area = draw_section(frame, summary_area, "インストール設定");
-
-    let disk = app.selected_disk.as_deref().unwrap_or("未選択");
+    let disk = app
+        .disks
+        .get(app.disk_index)
+        .map(|d| format!("{}  {}", d.path, d.size_label()))
+        .unwrap_or_default();
+    let status = |label, result: Result<&'static str, &'static str>| {
+        let (message, color) = match result {
+            Ok(text) => (text, Palette::SUCCESS),
+            Err(text) => (text, Palette::ERROR),
+        };
+        Line::from(vec![
+            Span::styled(label, Style::default().fg(Palette::MUTED)),
+            Span::styled(message, Style::default().fg(color)),
+        ])
+    };
     let rows = vec![
         Line::from(vec![
             Span::styled("タイムゾーン       ", Style::default().fg(Palette::MUTED)),
-            Span::styled(app.selected_timezone.as_str(), Style::default().fg(Palette::INK)),
+            Span::styled(
+                app.selected_timezone.as_str(),
+                Style::default().fg(Palette::INK),
+            ),
         ]),
         Line::from(vec![
             Span::styled("ユーザー名         ", Style::default().fg(Palette::MUTED)),
@@ -1101,126 +1114,171 @@ fn draw_summary(frame: &mut Frame<'_>, area: Rect, app: &App) {
         ]),
         Line::from(vec![
             Span::styled("インストール先     ", Style::default().fg(Palette::MUTED)),
-            Span::styled(disk, Style::default().fg(Palette::INK).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                disk,
+                Style::default()
+                    .fg(Palette::INK)
+                    .add_modifier(Modifier::BOLD),
+            ),
         ]),
-        Line::from(Span::styled(
-            "選択したディスクの内容は、実際のインストール時に消去されます。",
-            Style::default().fg(Palette::ERROR).add_modifier(Modifier::BOLD),
-        )),
-        Line::from(Span::styled(
-            "現在は画面と入力の確認段階です。ディスクへの書き込みは行いません。",
-            Style::default().fg(Palette::MUTED),
-        )),
+        Line::default(),
+        status(
+            "起動方式   ",
+            if app.uefi {
+                Ok("UEFI を検出")
+            } else {
+                Err("未確認。UEFI モードで起動してください")
+            },
+        ),
+        if app.network_checking {
+            Line::from("通信       GitHub に接続中…")
+        } else {
+            status(
+                "通信       ",
+                if app.network_connected {
+                    Ok("GitHub に接続できました")
+                } else {
+                    Err("GitHub 接続失敗。ネットワーク画面で N")
+                },
+            )
+        },
+        status(
+            "ディスク   ",
+            app.disk_check
+                .map(|_| "同一候補・マウントなし・swap 使用なし"),
+        ),
+        Line::default(),
+        Line::from("プレビュー専用。消去・インストールは行いません。"),
+        Line::from("R 再確認    Esc 戻る    Ctrl+C 終了"),
     ];
-
+    let content = if area.height >= 15 {
+        draw_page_heading(
+            frame,
+            area,
+            "設定内容の確認",
+            "実際の導入時には選択したディスク全体が消去されます。",
+        )
+    } else {
+        area
+    };
     frame.render_widget(
-        Paragraph::new(rows)
-            .style(Style::default().bg(Palette::BACKGROUND))
-            .wrap(Wrap { trim: false }),
-        summary_area,
+        Paragraph::new(rows).style(Style::default().fg(Palette::INK).bg(Palette::BACKGROUND)),
+        content,
     );
 }
 
-fn parse_lsblk_pairs(record: &str) -> HashMap<String, String> {
-    let bytes = record.as_bytes();
-    let mut values = HashMap::new();
-    let mut cursor = 0;
+const UNKNOWN: &str = "取得失敗。接続を確認し R で再確認";
+const DISK_UNAVAILABLE: &str = "取得失敗。Esc → R で一覧を更新";
+const CHANGED: &str = "変更・対象外。Esc → R で一覧を更新";
+const COLUMNS: &str = "NAME,SIZE,MODEL,TYPE,RM,TRAN,RO,DISK-SEQ,KNAME,MOUNTPOINTS";
 
-    while cursor < bytes.len() {
-        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
-            cursor += 1;
-        }
-        if cursor >= bytes.len() {
-            break;
-        }
+type Fields<'a> = HashMap<&'a str, &'a str>;
 
-        let key_start = cursor;
-        while cursor < bytes.len() && bytes[cursor] != b'=' {
-            cursor += 1;
+// lsblk --pairs hex-escapes embedded quotes. Reject partial or duplicate fields.
+fn parse_lsblk_pairs(mut record: &str) -> Option<Fields<'_>> {
+    let mut fields = HashMap::new();
+    while !record.is_empty() {
+        let (key, rest) = record.split_once("=\"")?;
+        let (value, rest) = rest.split_once('"')?;
+        if fields.insert(key, value).is_some() {
+            return None;
         }
-        if cursor >= bytes.len() {
-            break;
-        }
-        let key = String::from_utf8_lossy(&bytes[key_start..cursor]).to_string();
-        cursor += 1;
-
-        let value = if cursor < bytes.len() && bytes[cursor] == b'"' {
-            cursor += 1;
-            let mut value = Vec::new();
-            while cursor < bytes.len() {
-                match bytes[cursor] {
-                    b'\\' if cursor + 1 < bytes.len() => {
-                        cursor += 1;
-                        value.push(bytes[cursor]);
-                        cursor += 1;
-                    }
-                    b'"' => {
-                        cursor += 1;
-                        break;
-                    }
-                    byte => {
-                        value.push(byte);
-                        cursor += 1;
-                    }
-                }
-            }
-            String::from_utf8_lossy(&value).to_string()
-        } else {
-            let value_start = cursor;
-            while cursor < bytes.len() && !bytes[cursor].is_ascii_whitespace() {
-                cursor += 1;
-            }
-            String::from_utf8_lossy(&bytes[value_start..cursor]).to_string()
-        };
-
-        values.insert(key, value);
+        record = rest.trim_start();
     }
-
-    values
+    Some(fields)
 }
 
-fn load_disks() -> Vec<Disk> {
-    let output = match Command::new("lsblk")
-        .args([
-            "--bytes",
-            "--nodeps",
-            "--paths",
-            "--noheadings",
-            "--pairs",
-            "--output",
-            "NAME,SIZE,MODEL,TYPE,RM,TRAN",
-        ])
-        .output()
-    {
-        Ok(output) if output.status.success() => output,
-        _ => return Vec::new(),
-    };
+fn command_text(command: &mut Command) -> Result<String, &'static str> {
+    let output = command.output().map_err(|_| UNKNOWN)?;
+    if !output.status.success() {
+        return Err(UNKNOWN);
+    }
+    String::from_utf8(output.stdout).map_err(|_| UNKNOWN)
+}
 
-    String::from_utf8_lossy(&output.stdout)
+fn lsblk() -> Command {
+    let mut cmd = Command::new("lsblk");
+    cmd.args(["--bytes", "--paths", "--pairs", "--output", COLUMNS]);
+    cmd
+}
+
+fn candidate(fields: &Fields) -> Result<Option<Disk>, &'static str> {
+    let get = |key| fields.get(key).copied().ok_or(UNKNOWN);
+    if get("TYPE")? != "disk"
+        || get("RM")? != "0"
+        || get("RO")? != "0"
+        || get("TRAN")?.eq_ignore_ascii_case("usb")
+    {
+        return Ok(None);
+    }
+    let bytes = get("SIZE")?.parse().map_err(|_| UNKNOWN)?;
+    if bytes < MIN_DISK_BYTES {
+        return Ok(None);
+    }
+    let sequence = get("DISK-SEQ")?.parse().map_err(|_| UNKNOWN)?;
+    let path = get("NAME")?;
+    if sequence == 0 || !path.starts_with("/dev/") {
+        return Err(UNKNOWN);
+    }
+    Ok(Some(Disk {
+        path: path.to_owned(),
+        bytes,
+        sequence,
+        model: get("MODEL")?.to_owned(),
+    }))
+}
+
+fn load_disks() -> Result<Vec<Disk>, &'static str> {
+    command_text(lsblk().arg("--nodeps"))?
         .lines()
         .filter_map(|line| {
-            let fields = parse_lsblk_pairs(line);
-            if fields.get("TYPE").map(String::as_str) != Some("disk")
-                || fields.get("RM").map(String::as_str) == Some("1")
-                || fields
-                    .get("TRAN")
-                    .is_some_and(|transport| transport.eq_ignore_ascii_case("usb"))
-            {
-                return None;
-            }
-
-            let bytes = fields.get("SIZE")?.parse::<u64>().ok()?;
-            if bytes < MIN_DISK_BYTES {
-                return None;
-            }
-
-            Some(Disk {
-                path: fields.get("NAME")?.clone(),
-                bytes,
-                model: fields.get("MODEL").cloned().unwrap_or_default(),
-            })
+            parse_lsblk_pairs(line)
+                .ok_or(UNKNOWN)
+                .and_then(|f| candidate(&f))
+                .transpose()
         })
         .collect()
+}
+
+fn check_disk(disk: &Disk) -> Result<(), &'static str> {
+    let tree = command_text(lsblk().arg(&disk.path)).map_err(|_| DISK_UNAVAILABLE)?;
+    let swaps = command_text(Command::new("swapon").args([
+        "--show",
+        "--noheadings",
+        "--raw",
+        "--output",
+        "NAME",
+    ]))?;
+    inspect_disk(disk, &tree, &swaps)
+}
+
+fn inspect_disk(disk: &Disk, tree: &str, swaps: &str) -> Result<(), &'static str> {
+    let mut rows = tree
+        .lines()
+        .map(|line| parse_lsblk_pairs(line).ok_or(UNKNOWN));
+    let root = rows.next().ok_or(UNKNOWN)??;
+    if candidate(&root)?.as_ref() != Some(disk) {
+        return Err(CHANGED);
+    }
+    if swaps.lines().any(|name| !name.starts_with('/')) {
+        return Err(UNKNOWN);
+    }
+    for row in std::iter::once(Ok(root)).chain(rows) {
+        let fields = row?;
+        let name = fields.get("NAME").ok_or(UNKNOWN)?;
+        let kernel = fields.get("KNAME").ok_or(UNKNOWN)?;
+        if !name.starts_with("/dev/") || !kernel.starts_with("/dev/") {
+            return Err(UNKNOWN);
+        }
+        let mounts = fields.get("MOUNTPOINTS").ok_or(UNKNOWN)?;
+        if swaps.lines().any(|s| s == *name || s == *kernel) || mounts.contains("[SWAP]") {
+            return Err("swap 使用中。Esc で別の候補を選択");
+        }
+        if !mounts.is_empty() {
+            return Err("マウント中。Esc で別の候補を選択");
+        }
+    }
+    Ok(())
 }
 
 fn format_size(bytes: u64) -> String {
@@ -1235,21 +1293,45 @@ mod tests {
     };
 
     #[test]
+    fn confirmation_rechecks_skipped_account_fields() {
+        use super::{AccountField, App, Screen};
+
+        let mut app = App::with_choices(vec![], vec![]);
+        app.screen = Screen::Account;
+        app.account_field = AccountField::ConfirmPassword;
+        app.advance_account();
+        assert!(app.screen == Screen::Account);
+        assert!(app.account_field == AccountField::Username);
+
+        app.username = "test".to_owned();
+        app.account_field = AccountField::ConfirmPassword;
+        app.advance_account();
+        assert!(app.screen == Screen::Account);
+        assert!(app.account_field == AccountField::Password);
+
+        app.password = "example".to_owned();
+        app.password_confirmation = app.password.clone();
+        app.account_field = AccountField::ConfirmPassword;
+        app.advance_account();
+        assert!(app.screen == Screen::Hostname);
+    }
+
+    #[test]
     fn parses_quoted_values_with_spaces() {
         let fields = parse_lsblk_pairs(
             r#"NAME="/dev/vda" SIZE="42949672960" MODEL="QEMU HARDDISK" TYPE="disk" RM="0" TRAN="""#,
-        );
-        assert_eq!(fields.get("NAME").map(String::as_str), Some("/dev/vda"));
-        assert_eq!(fields.get("MODEL").map(String::as_str), Some("QEMU HARDDISK"));
-        assert_eq!(fields.get("TRAN").map(String::as_str), Some(""));
+        ).unwrap();
+        assert_eq!(fields.get("NAME").copied(), Some("/dev/vda"));
+        assert_eq!(fields.get("MODEL").copied(), Some("QEMU HARDDISK"));
+        assert_eq!(fields.get("TRAN").copied(), Some(""));
     }
 
     #[test]
     fn parses_empty_model() {
         let fields = parse_lsblk_pairs(
             r#"NAME="/dev/vda" SIZE="42949672960" MODEL="" TYPE="disk" RM="0" TRAN="""#,
-        );
-        assert_eq!(fields.get("MODEL").map(String::as_str), Some(""));
+        ).unwrap();
+        assert_eq!(fields.get("MODEL").copied(), Some(""));
     }
 
     #[test]
@@ -1315,5 +1397,89 @@ mod tests {
     #[test]
     fn formats_disk_size_in_gib() {
         assert_eq!(format_size(40 * 1024 * 1024 * 1024), "40 GiB");
+    }
+}
+
+#[cfg(test)]
+mod preflight_tests {
+    use super::*;
+
+    const ROOT: &str = r#"NAME="/dev/vda" SIZE="21474836480" MODEL="" TYPE="disk" RM="0" TRAN="" RO="0" DISK-SEQ="7" KNAME="/dev/vda" MOUNTPOINTS="""#;
+
+    fn disk() -> Disk {
+        candidate(&parse_lsblk_pairs(ROOT).unwrap())
+            .unwrap()
+            .unwrap()
+    }
+
+    #[test]
+    fn rejects_changed_or_incomplete_snapshot() {
+        for changed in [
+            "",
+            "DISK-SEQ=\"8\"",
+            "TYPE=\"part\"",
+            "TRAN=\"usb\"",
+            "RO=\"1\"",
+            "RM=\"1\"",
+            "SIZE=\"21474836479\"",
+            "MODEL=\"other\"",
+            "NAME=\"/dev/vdb\"",
+        ] {
+            let key = changed.split('=').next().unwrap();
+            let row = ROOT
+                .split(' ')
+                .map(|field| {
+                    if field.starts_with(key) {
+                        changed
+                    } else {
+                        field
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            assert!(inspect_disk(&disk(), &row, "").is_err());
+        }
+        assert!(inspect_disk(&disk(), ROOT.trim_end_matches('"'), "").is_err());
+        assert!(inspect_disk(&disk(), ROOT, "invalid").is_err());
+        assert!(command_text(Command::new("false").arg("")).is_err());
+    }
+
+    #[test]
+    fn checks_descendants_and_recovers_after_refresh() {
+        let child = r#"NAME="/dev/mapper/data" KNAME="/dev/dm-0" MOUNTPOINTS="""#;
+        let tree = format!("{ROOT}\n{child}");
+        assert!(inspect_disk(&disk(), &tree, "/dev/dm-0\n").is_err());
+        assert!(inspect_disk(&disk(), &tree, "/dev/vda").is_err());
+        for mount in ["/mnt", "[SWAP]"] {
+            assert!(
+                inspect_disk(
+                    &disk(),
+                    &tree.replace("MOUNTPOINTS=\"\"", &format!("MOUNTPOINTS=\"{mount}\"")),
+                    ""
+                )
+                .is_err()
+            );
+        }
+        assert!(inspect_disk(&disk(), &tree, "/dev/zram0").is_ok());
+        assert!(inspect_disk(&disk(), ROOT, "").is_ok());
+    }
+
+    #[test]
+    fn returning_keeps_input_and_replaces_old_network_result() {
+        let mut app = App::with_choices(vec![], vec![disk()]);
+        app.screen = Screen::Summary;
+        app.username = "test".into();
+        for connected in [true, false, true] {
+            let (tx, rx) = mpsc::channel();
+            app.network_check = Some(rx);
+            app.network_checking = true;
+            tx.send(connected).unwrap();
+            app.update_network_check();
+            assert_eq!(app.network_connected, connected);
+            assert!(!app.network_checking);
+        }
+        app.handle_key(KeyCode::Esc.into());
+        assert!(app.screen == Screen::Disk);
+        assert_eq!(app.username, "test");
     }
 }

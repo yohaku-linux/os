@@ -514,7 +514,7 @@ run_logged() {
 
   # shellcheck disable=SC2016
   if gum spin --spinner dot --title "$title" -- \
-    bash -c 'log=$1; shift; "$@" >"$log" 2>&1' _ "$log" "$@"; then
+    bash -euo pipefail -c 'log=$1; shift; "$@" >"$log" 2>&1' _ "$log" "$@"; then
     rm -f "$log"
     return 0
   fi
@@ -557,9 +557,9 @@ partition_and_format() {
   mkfs.ext4 -F -L yohaku "$root_part"
 
   mkdir -p /mnt
-  mount "$root_part" /mnt
+  mount -t ext4 "$root_part" /mnt
   mkdir -p /mnt/boot
-  mount "$esp_part" /mnt/boot
+  mount -t vfat "$esp_part" /mnt/boot
 }
 
 write_nixos_configuration() {
@@ -606,14 +606,18 @@ NIX
     ./hardware-configuration.nix
     ./local/system.nix
   ];
+
+  boot.loader.systemd-boot.enable = true;
+  boot.loader.efi.canTouchEfiVariables = true;
 }
 NIX
 
   cat >/mnt/etc/nixos/local/system.nix <<NIX
-{ ... }:
+{ lib, ... }:
 {
   networking.hostName = "$host_name";
-  time.timeZone = "$timezone";
+  # The upstream main module also sets Asia/Tokyo at normal priority.
+  time.timeZone = lib.mkForce "$timezone";
 
   users.mutableUsers = true;
   users.users.$username = {
@@ -648,7 +652,7 @@ install_system() {
     return 1
   fi
 
-  for command_name in nixos-install nixos-generate-config nixos-enter; do
+  for command_name in nix nixos-install nixos-generate-config nixos-enter; do
     if ! command -v "$command_name" >/dev/null 2>&1; then
       show_error "$command_name が見つかりません。Live ISOを確認してください。"
       return 1
@@ -675,6 +679,8 @@ install_system() {
     return 1
   fi
 
+  # gum spin runs these functions in a fresh Bash process.
+  export -f partition_and_format write_nixos_configuration
   if ! run_logged "ディスクを準備しています" partition_and_format "$INSTALL_DISK"; then
     return 1
   fi
@@ -686,6 +692,11 @@ install_system() {
 
   if ! network_available; then
     show_error "ネットワーク接続が失われました。接続を復旧してから再実行してください。"
+    return 1
+  fi
+
+  # Create the lock before nixos-install hashes the configuration directory.
+  if ! run_logged "依存関係を固定しています" nix flake lock /mnt/etc/nixos; then
     return 1
   fi
 
