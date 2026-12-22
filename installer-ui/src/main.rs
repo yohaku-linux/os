@@ -98,8 +98,11 @@ impl AccountField {
     }
 }
 
-#[derive(Clone)]
+#[derive(PartialEq, Eq)]
 struct Disk {
+    sequence: u64,
+    serial: String,
+    wwn: String,
     path: String,
     bytes: u64,
     model: String,
@@ -130,15 +133,18 @@ struct App {
     network_connected: bool,
     network_checking: bool,
     network_check: Option<Receiver<bool>>,
-    disk_index: usize,
+    disk_index: Option<usize>,
     disks: Vec<Disk>,
-    selected_disk: Option<String>,
+    read_disks: fn() -> Vec<Disk>,
     notice: Option<String>,
 }
 
 impl App {
     fn new() -> Self {
-        let timezones = load_timezones();
+        Self::with_sources(load_timezones(), load_disks)
+    }
+
+    fn with_sources(timezones: Vec<String>, read_disks: fn() -> Vec<Disk>) -> Self {
         let timezone_index = timezones
             .iter()
             .position(|timezone| timezone == "Asia/Tokyo")
@@ -157,9 +163,9 @@ impl App {
             network_connected: false,
             network_checking: false,
             network_check: None,
-            disk_index: 0,
-            disks: load_disks(),
-            selected_disk: None,
+            disk_index: None,
+            disks: Vec::new(),
+            read_disks,
             notice: None,
         }
     }
@@ -288,12 +294,17 @@ impl App {
                 }
                 KeyCode::Enter => {
                     if valid_hostname(&self.hostname) {
-                        self.screen = Screen::Disk;
-                        self.disks = load_disks();
-                        self.disk_index = 0;
+                        let fresh = (self.read_disks)();
+                        if self.disks.is_empty() && !fresh.is_empty() {
+                            self.screen = Screen::Disk;
+                            self.disks = fresh;
+                            self.disk_index = Some(0);
+                        } else {
+                            self.reset_disks(fresh);
+                        }
                     } else {
                         self.notice = Some(
-                            "PC名は小文字英数字で始まり、英小文字・数字・ハイフンを使用できます。"
+                            "PC名は英小文字・数字・ハイフンで1〜63文字です。先頭と末尾は英数字にしてください。"
                                 .to_owned(),
                         );
                     }
@@ -309,34 +320,22 @@ impl App {
             },
             Screen::Disk => match key.code {
                 KeyCode::Esc | KeyCode::Backspace => self.screen = Screen::Hostname,
-                KeyCode::Up => {
-                    self.disk_index = self.disk_index.saturating_sub(1);
+                KeyCode::Up | KeyCode::Down if !self.disks.is_empty() => {
+                    self.disk_index = Some(match self.disk_index {
+                        None => 0,
+                        Some(i) if key.code == KeyCode::Up => i.saturating_sub(1),
+                        Some(i) => (i + 1).min(self.disks.len() - 1),
+                    });
                 }
-                KeyCode::Down => {
-                    if !self.disks.is_empty() {
-                        self.disk_index = (self.disk_index + 1).min(self.disks.len() - 1);
-                    }
+                KeyCode::Char('r' | 'R') => {
+                    self.reset_disks((self.read_disks)());
                 }
-                KeyCode::Char('r') | KeyCode::Char('R') => {
-                    self.disks = load_disks();
-                    self.disk_index = 0;
-                    self.selected_disk = None;
-                    self.notice = Some("ディスク一覧を更新しました。".to_owned());
-                }
-                KeyCode::Enter => {
-                    if let Some(disk) = self.disks.get(self.disk_index) {
-                        self.selected_disk = Some(disk.path.clone());
-                        self.screen = Screen::Summary;
-                    } else {
-                        self.notice =
-                            Some("インストール先にできるディスクがありません。".to_owned());
-                    }
-                }
+                KeyCode::Enter if self.check_disk() => self.screen = Screen::Summary,
                 _ => {}
             },
             Screen::Summary => match key.code {
                 KeyCode::Esc | KeyCode::Backspace => self.screen = Screen::Disk,
-                KeyCode::Enter => {
+                KeyCode::Enter if self.check_disk() => {
                     self.notice = Some(
                         "設定内容を確認しました。ディスクへの書き込み処理はまだ接続されていません。"
                             .to_owned(),
@@ -349,7 +348,45 @@ impl App {
         AppAction::None
     }
 
+    fn current_disk(&self) -> Option<&Disk> {
+        self.disks.get(self.disk_index?)
+    }
+
+    fn reset_disks(&mut self, disks: Vec<Disk>) {
+        self.screen = Screen::Disk;
+        self.disks = disks;
+        self.disk_index = None;
+        self.notice = Some(
+            if self.disks.is_empty() {
+                "候補がありません。Rキーで再取得できます。"
+            } else {
+                "一覧を更新しました。上下キーで選び直してください。"
+            }
+            .to_owned(),
+        );
+    }
+
+    fn check_disk(&mut self) -> bool {
+        let Some(selected) = self.current_disk() else {
+            self.notice = Some("上下キーで選択、Rキーで一覧を更新できます。".to_owned());
+            return false;
+        };
+        let fresh = (self.read_disks)();
+        if fresh.iter().any(|disk| disk == selected) {
+            return true;
+        }
+        self.reset_disks(fresh);
+        false
+    }
+
     fn advance_account(&mut self) {
+        if self.account_field == AccountField::ConfirmPassword {
+            if !valid_username(&self.username) {
+                self.account_field = AccountField::Username;
+            } else if !valid_password(&self.password) {
+                self.account_field = AccountField::Password;
+            }
+        }
         match self.account_field {
             AccountField::Username => {
                 if valid_username(&self.username) {
@@ -524,16 +561,19 @@ fn main() -> io::Result<()> {
 
     loop {
         app.update_network_check();
-        terminal.draw(|frame| draw(frame, &app))?;
+        let area = terminal.draw(|frame| draw(frame, &app))?.area;
 
-        if event::poll(Duration::from_millis(100))? {
-            if let Event::Key(key) = event::read()? {
-                match app.handle_key(key) {
-                    AppAction::None => {}
-                    AppAction::Quit => break,
-                    AppAction::OpenNetworkSettings => {
-                        open_network_settings(&mut terminal, &mut app)?;
-                    }
+        if event::poll(Duration::from_millis(100))?
+            && let Event::Key(key) = event::read()?
+        {
+            if too_small(area) && key.code == KeyCode::Enter {
+                continue;
+            }
+            match app.handle_key(key) {
+                AppAction::None => {}
+                AppAction::Quit => break,
+                AppAction::OpenNetworkSettings => {
+                    open_network_settings(&mut terminal, &mut app)?;
                 }
             }
         }
@@ -542,13 +582,17 @@ fn main() -> io::Result<()> {
     Ok(())
 }
 
+fn too_small(area: Rect) -> bool {
+    area.width < 60 || area.height < 18
+}
+
 fn draw(frame: &mut Frame<'_>, app: &App) {
     let area = frame.area();
     frame.render_widget(
         Block::default().style(Style::default().bg(Palette::BACKGROUND)),
         area,
     );
-    if area.width < 60 || area.height < 18 {
+    if too_small(area) {
         frame.render_widget(
             Paragraph::new("画面を広げてください  /  推奨サイズ 80 x 24 以上")
                 .style(Style::default().fg(Palette::INK).bg(Palette::BACKGROUND))
@@ -1067,7 +1111,7 @@ fn draw_disks(frame: &mut Frame<'_>, area: Rect, app: &App) {
             .collect::<Vec<_>>();
 
         let mut state = ListState::default();
-        state.select(Some(app.disk_index.min(app.disks.len().saturating_sub(1))));
+        state.select(app.disk_index);
         frame.render_stateful_widget(
             List::new(items)
                 .style(Style::default().fg(Palette::INK).bg(Palette::BACKGROUND))
@@ -1094,17 +1138,24 @@ fn draw_disks(frame: &mut Frame<'_>, area: Rect, app: &App) {
 }
 
 fn draw_summary(frame: &mut Frame<'_>, area: Rect, app: &App) {
-    let content = draw_page_heading(
-        frame,
-        area,
-        "設定内容の確認",
-        "インストールを始める前に、設定内容を確認してください。",
+    let summary_area = if area.height < 15 {
+        centered_area(area, 88)
+    } else {
+        let content = draw_page_heading(
+            frame,
+            area,
+            "設定内容の確認",
+            "インストールを始める前に、設定内容を確認してください。",
+        );
+
+        let summary_area = centered_area(content, 88);
+        draw_section(frame, summary_area, "インストール設定")
+    };
+
+    let disk = app.current_disk().map_or_else(
+        || "未選択".to_owned(),
+        |disk| format!("{}  {}  {}", disk.path, disk.size_label(), disk.model),
     );
-
-    let summary_area = centered_area(content, 88);
-    let summary_area = draw_section(frame, summary_area, "インストール設定");
-
-    let disk = app.selected_disk.as_deref().unwrap_or("未選択");
     let rows = vec![
         Line::from(vec![
             Span::styled("タイムゾーン       ", Style::default().fg(Palette::MUTED)),
@@ -1217,7 +1268,7 @@ fn load_disks() -> Vec<Disk> {
             "--noheadings",
             "--pairs",
             "--output",
-            "NAME,SIZE,MODEL,TYPE,RM,TRAN",
+            "NAME,SIZE,MODEL,TYPE,RM,TRAN,DISK-SEQ,SERIAL,WWN",
         ])
         .output()
     {
@@ -1225,12 +1276,16 @@ fn load_disks() -> Vec<Disk> {
         _ => return Vec::new(),
     };
 
-    String::from_utf8_lossy(&output.stdout)
+    parse_disks(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn parse_disks(records: &str) -> Vec<Disk> {
+    records
         .lines()
         .filter_map(|line| {
             let fields = parse_lsblk_pairs(line);
             if fields.get("TYPE").map(String::as_str) != Some("disk")
-                || fields.get("RM").map(String::as_str) == Some("1")
+                || fields.get("RM").map(String::as_str) != Some("0")
                 || fields
                     .get("TRAN")
                     .is_some_and(|transport| transport.eq_ignore_ascii_case("usb"))
@@ -1243,7 +1298,15 @@ fn load_disks() -> Vec<Disk> {
                 return None;
             }
 
+            // Linux changes DISK-SEQ when a device is reattached, even at the same path.
+            let sequence = fields.get("DISK-SEQ")?.parse::<u64>().ok()?;
+            if sequence == 0 {
+                return None;
+            }
             Some(Disk {
+                sequence,
+                serial: fields.get("SERIAL")?.clone(),
+                wwn: fields.get("WWN")?.clone(),
                 path: fields.get("NAME")?.clone(),
                 bytes,
                 model: fields.get("MODEL").cloned().unwrap_or_default(),
@@ -1347,5 +1410,189 @@ mod tests {
     #[test]
     fn formats_disk_size_in_gib() {
         assert_eq!(format_size(40 * 1024 * 1024 * 1024), "40 GiB");
+    }
+}
+
+#[cfg(test)]
+mod navigation {
+    use super::*;
+    use KeyCode::*;
+
+    fn disks() -> Vec<Disk> {
+        ["a", "b"]
+            .map(|name| Disk {
+                sequence: if name == "a" { 1 } else { 2 },
+                serial: String::new(),
+                wwn: String::new(),
+                path: format!("/dev/vd{name}"),
+                model: format!("Model-{name}"),
+                bytes: MIN_DISK_BYTES,
+            })
+            .into()
+    }
+
+    fn app(screen: Screen) -> App {
+        let mut app = App::with_sources(vec!["Asia/Tokyo".into()], disks);
+        app.screen = screen;
+        app
+    }
+
+    fn press(app: &mut App, keys: &[KeyCode]) {
+        for &key in keys {
+            app.handle_key(KeyEvent::new(key, KeyModifiers::NONE));
+        }
+    }
+
+    #[test]
+    fn removed_before_selection() {
+        let mut app = app(Screen::Hostname);
+        press(&mut app, &[Enter]);
+        app.read_disks = Vec::new;
+        press(&mut app, &[Enter]);
+        assert!(app.screen == Screen::Disk && app.disks.is_empty());
+    }
+
+    #[test]
+    fn removed_before_confirmation() {
+        let mut app = app(Screen::Hostname);
+        press(&mut app, &[Enter, Enter]);
+        assert!(app.screen == Screen::Summary);
+        app.read_disks = Vec::new;
+        press(&mut app, &[Enter]);
+        assert!(app.screen == Screen::Disk && app.disks.is_empty());
+    }
+
+    #[test]
+    fn returning_from_hostname_does_not_silently_select_first_disk() {
+        let mut app = app(Screen::Hostname);
+        press(&mut app, &[Enter, Down, Enter, Esc, Esc, Enter, Enter]);
+        assert!(app.screen == Screen::Disk && app.current_disk().is_none());
+        press(&mut app, &[Up, Enter]);
+        assert!(app.screen == Screen::Summary);
+        assert_eq!(app.current_disk().unwrap().path, "/dev/vda");
+    }
+
+    #[test]
+    fn tab_cannot_skip_validation() {
+        let mut app = app(Screen::Account);
+        press(&mut app, &[Tab, Tab, Enter]);
+        assert!(app.screen == Screen::Account && app.notice.is_some());
+    }
+
+    #[test]
+    fn replacement_at_same_path_requires_reselection() {
+        for before_summary in [true, false] {
+            let mut app = app(Screen::Hostname);
+            press(&mut app, &[Enter]);
+            if !before_summary {
+                press(&mut app, &[Enter]);
+            }
+            app.read_disks = || {
+                let mut fresh = disks();
+                fresh[0].sequence += 10;
+                fresh
+            };
+            press(&mut app, &[Enter, Enter]);
+            assert!(app.screen == Screen::Disk && app.current_disk().is_none());
+            press(&mut app, &[Down, Enter]);
+            assert!(app.screen == Screen::Summary);
+            assert_eq!(app.current_disk().unwrap().sequence, 11);
+        }
+    }
+
+    fn render(app: &App, width: u16, height: u16) -> String {
+        let mut terminal =
+            Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| draw(frame, app)).unwrap();
+        terminal
+            .backend()
+            .buffer()
+            .content()
+            .chunks(width.into())
+            .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n")
+            .replace(' ', "")
+    }
+
+    #[test]
+    fn refresh_clears_highlight_and_summary_matches_new_row() {
+        for (w, h) in [(100, 30), (80, 24), (60, 18)] {
+            let mut app = app(Screen::Hostname);
+            press(&mut app, &[Enter, Enter, Esc, Char('r'), Enter]);
+            assert!(app.screen == Screen::Disk && app.current_disk().is_none());
+            let page = render(&app, w, h);
+            assert!(!page.contains('›') && !page.contains("消去"), "{page}");
+            press(&mut app, &[Down, Down]);
+            let page = render(&app, w, h);
+            assert!(
+                page.lines()
+                    .any(|line| line.contains('›') && line.contains("/dev/vdb")),
+                "{page}"
+            );
+            press(&mut app, &[Enter]);
+            let page = render(&app, w, h);
+            assert!(
+                page.contains("/dev/vdb") && page.contains("Model-b") && !page.contains("/dev/vda"),
+                "{page}"
+            );
+            assert!(page.contains("書き込み") && page.contains("消去"), "{page}");
+            press(&mut app, &[Enter]);
+            assert!(
+                app.screen == Screen::Summary
+                    && app.notice.as_deref().unwrap().contains("確認しました")
+            );
+        }
+    }
+
+    #[test]
+    fn offline_and_input_errors_allow_correction_and_escape() {
+        let mut app = app(Screen::Network);
+        press(&mut app, &[Enter]);
+        assert!(
+            app.screen == Screen::Timezone && app.notice.as_deref().unwrap().contains("未接続")
+        );
+        press(&mut app, &[Enter, Char('a'), Tab, Tab, Enter]);
+        assert!(app.screen == Screen::Account && app.account_field == AccountField::Password);
+        press(&mut app, &[Char('x'), Enter, Char('y'), Enter]);
+        assert!(app.password_confirmation.is_empty() && app.notice.is_some());
+        press(&mut app, &[Char('x'), Enter, Char('-'), Enter]);
+        assert!(app.screen == Screen::Hostname && app.notice.is_some());
+        press(&mut app, &[Backspace, Enter, Enter]);
+        assert!(app.screen == Screen::Summary);
+        for screen in [
+            Screen::Disk,
+            Screen::Hostname,
+            Screen::Account,
+            Screen::Timezone,
+            Screen::Network,
+            Screen::Welcome,
+        ] {
+            press(&mut app, &[Esc]);
+            assert!(app.screen == screen);
+        }
+    }
+
+    #[test]
+    fn disk_identity_and_eligibility() {
+        let row = r#"NAME="/dev/vda" SIZE="21474836480" MODEL="Virtual disk" TYPE="disk" RM="0" TRAN="" DISK-SEQ="3" SERIAL="" WWN="""#;
+        let parsed = parse_disks(row);
+        assert_eq!(parsed.len(), 1);
+        for field in ["SERIAL", "WWN", "MODEL"] {
+            assert!(
+                parsed
+                    != parse_disks(
+                        &row.replace(&format!("{field}=\""), &format!("{field}=\"changed"))
+                    )
+            );
+        }
+        for (from, to) in [
+            ("DISK-SEQ", "missing"),
+            ("21474836480", "21474836479"),
+            ("RM=\"0", "RM=\"1"),
+            ("TRAN=\"\"", "TRAN=\"usb\""),
+        ] {
+            assert!(parse_disks(&row.replace(from, to)).is_empty());
+        }
     }
 }
