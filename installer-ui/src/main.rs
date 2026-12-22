@@ -133,6 +133,8 @@ struct App {
     network_connected: bool,
     network_checking: bool,
     network_check: Option<Receiver<bool>>,
+    visited_disks: bool,
+    summary_offset: usize,
     disk_index: Option<usize>,
     disks: Vec<Disk>,
     read_disks: fn() -> Vec<Disk>,
@@ -163,6 +165,8 @@ impl App {
             network_connected: false,
             network_checking: false,
             network_check: None,
+            visited_disks: false,
+            summary_offset: 0,
             disk_index: None,
             disks: Vec::new(),
             read_disks,
@@ -204,8 +208,8 @@ impl App {
         }
     }
 
-    fn handle_key(&mut self, key: KeyEvent) -> AppAction {
-        if key.kind != KeyEventKind::Press {
+    fn handle_key(&mut self, key: KeyEvent, area: Rect) -> AppAction {
+        if key.kind != KeyEventKind::Press || (too_small(area) && key.code == KeyCode::Enter) {
             return AppAction::None;
         }
 
@@ -295,7 +299,9 @@ impl App {
                 KeyCode::Enter => {
                     if valid_hostname(&self.hostname) {
                         let fresh = (self.read_disks)();
-                        if self.disks.is_empty() && !fresh.is_empty() {
+                        let first_visit = !self.visited_disks;
+                        self.visited_disks = true;
+                        if first_visit && !fresh.is_empty() {
                             self.screen = Screen::Disk;
                             self.disks = fresh;
                             self.disk_index = Some(0);
@@ -330,12 +336,28 @@ impl App {
                 KeyCode::Char('r' | 'R') => {
                     self.reset_disks((self.read_disks)());
                 }
-                KeyCode::Enter if self.check_disk() => self.screen = Screen::Summary,
+                KeyCode::Enter if self.check_disk() => {
+                    self.summary_offset = 0;
+                    self.screen = Screen::Summary;
+                }
                 _ => {}
             },
             Screen::Summary => match key.code {
                 KeyCode::Esc | KeyCode::Backspace => self.screen = Screen::Disk,
-                KeyCode::Enter if self.check_disk() => {
+                KeyCode::Up | KeyCode::Down if !too_small(area) => {
+                    if let Some(view) = SummaryView::new(self, page_sections(area)[2]) {
+                        let offset = self.summary_offset.min(view.max_offset());
+                        self.summary_offset = if key.code == KeyCode::Up {
+                            offset.saturating_sub(1)
+                        } else {
+                            (offset + 1).min(view.max_offset())
+                        };
+                    }
+                }
+                KeyCode::Enter
+                    if SummaryView::new(self, page_sections(area)[2]).is_some()
+                        && self.check_disk() =>
+                {
                     self.notice = Some(
                         "設定内容を確認しました。ディスクへの書き込み処理はまだ接続されていません。"
                             .to_owned(),
@@ -566,10 +588,10 @@ fn main() -> io::Result<()> {
         if event::poll(Duration::from_millis(100))?
             && let Event::Key(key) = event::read()?
         {
-            if too_small(area) && key.code == KeyCode::Enter {
+            if key.code == KeyCode::Enter && terminal.size()? != area.as_size() {
                 continue;
             }
-            match app.handle_key(key) {
+            match app.handle_key(key, area) {
                 AppAction::None => {}
                 AppAction::Quit => break,
                 AppAction::OpenNetworkSettings => {
@@ -584,6 +606,18 @@ fn main() -> io::Result<()> {
 
 fn too_small(area: Rect) -> bool {
     area.width < 60 || area.height < 18
+}
+
+fn page_sections(area: Rect) -> [Rect; 3] {
+    Layout::default()
+        .direction(Direction::Vertical)
+        .margin(2)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(2),
+            Constraint::Min(6),
+        ])
+        .areas(area)
 }
 
 fn draw(frame: &mut Frame<'_>, app: &App) {
@@ -602,15 +636,7 @@ fn draw(frame: &mut Frame<'_>, app: &App) {
         return;
     }
 
-    let sections = Layout::default()
-        .direction(Direction::Vertical)
-        .margin(2)
-        .constraints([
-            Constraint::Length(1),
-            Constraint::Length(2),
-            Constraint::Min(6),
-        ])
-        .split(area);
+    let sections = page_sections(area);
     draw_header(frame, sections[0], app.screen);
 
     if let Some(notice) = &app.notice {
@@ -1137,68 +1163,134 @@ fn draw_disks(frame: &mut Frame<'_>, area: Rect, app: &App) {
     );
 }
 
-fn draw_summary(frame: &mut Frame<'_>, area: Rect, app: &App) {
-    let summary_area = if area.height < 15 {
-        centered_area(area, 88)
-    } else {
-        let content = draw_page_heading(
-            frame,
-            area,
-            "設定内容の確認",
-            "インストールを始める前に、設定内容を確認してください。",
-        );
+struct SummaryView {
+    details: Vec<Line<'static>>,
+    fixed: Vec<Line<'static>>,
+    viewport: Rect,
+}
 
-        let summary_area = centered_area(content, 88);
-        draw_section(frame, summary_area, "インストール設定")
-    };
-
-    let disk = app.current_disk().map_or_else(
-        || "未選択".to_owned(),
-        |disk| format!("{}  {}  {}", disk.path, disk.size_label(), disk.model),
-    );
-    let rows = vec![
-        Line::from(vec![
-            Span::styled("タイムゾーン       ", Style::default().fg(Palette::MUTED)),
-            Span::styled(
-                app.selected_timezone.as_str(),
-                Style::default().fg(Palette::INK),
-            ),
-        ]),
-        Line::from(vec![
-            Span::styled("ユーザー名         ", Style::default().fg(Palette::MUTED)),
-            Span::styled(app.username.as_str(), Style::default().fg(Palette::INK)),
-        ]),
-        Line::from(vec![
-            Span::styled("PCの名前           ", Style::default().fg(Palette::MUTED)),
-            Span::styled(app.hostname.as_str(), Style::default().fg(Palette::INK)),
-        ]),
-        Line::from(vec![
-            Span::styled("インストール先     ", Style::default().fg(Palette::MUTED)),
-            Span::styled(
-                disk,
+impl SummaryView {
+    fn new(app: &App, area: Rect) -> Option<Self> {
+        let disk = app.current_disk()?;
+        let target = format!("インストール先  {}  {}", disk.path, disk.size_label());
+        let mut identity = format!("接続番号  {}", disk.sequence);
+        let with_model = format!("{identity}  {}", disk.model);
+        let model_fits = Line::raw(&*with_model).width() <= usize::from(area.width);
+        if model_fits {
+            identity = with_model;
+        }
+        let fixed = vec![
+            Line::styled(
+                target,
                 Style::default()
                     .fg(Palette::INK)
                     .add_modifier(Modifier::BOLD),
             ),
-        ]),
-        Line::from(Span::styled(
-            "選択したディスクの内容は、実際のインストール時に消去されます。",
-            Style::default()
-                .fg(Palette::ERROR)
-                .add_modifier(Modifier::BOLD),
-        )),
-        Line::from(Span::styled(
-            "現在は画面と入力の確認段階です。ディスクへの書き込みは行いません。",
-            Style::default().fg(Palette::MUTED),
-        )),
-    ];
+            Line::styled(identity, Style::default().fg(Palette::INK)),
+            Line::styled(
+                "実際のインストール時にこのディスクを消去します。",
+                Style::default()
+                    .fg(Palette::ERROR)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Line::styled(
+                "現在は確認のみで、書き込みは行いません。",
+                Style::default().fg(Palette::MUTED),
+            ),
+        ];
+        // Never let a wrapped or clipped target pass the same check used for Enter.
+        if fixed
+            .iter()
+            .any(|line| line.width() > usize::from(area.width))
+        {
+            return None;
+        }
+        let mut viewport = centered_area(area, 88);
+        if area.height >= 15 {
+            viewport.y += 2;
+            viewport.height -= 2;
+        }
+        viewport.height = viewport.height.checked_sub(fixed.len() as u16 + 1)?;
+        if viewport.height == 0 {
+            return None;
+        }
+        let mut details = Vec::new();
+        for (label, value) in [
+            ("タイムゾーン", app.selected_timezone.as_str()),
+            ("ユーザー名", &app.username),
+            ("PCの名前", &app.hostname),
+            ("モデル", if model_fits { "" } else { &disk.model }),
+        ] {
+            if value.is_empty() {
+                continue;
+            }
+            let text = Span::raw(format!("{label}  {value}"));
+            let mut line = String::new();
+            let mut width = 0;
+            for g in text.styled_graphemes(Style::default()) {
+                let next = Span::raw(g.symbol).width();
+                if width + next > usize::from(viewport.width) {
+                    details.push(Line::raw(std::mem::take(&mut line)));
+                    width = 0;
+                }
+                line.push_str(g.symbol);
+                width += next;
+            }
+            details.push(Line::raw(line));
+        }
+        Some(Self {
+            details,
+            fixed,
+            viewport,
+        })
+    }
 
+    fn max_offset(&self) -> usize {
+        self.details
+            .len()
+            .saturating_sub(usize::from(self.viewport.height))
+    }
+}
+
+fn draw_summary(frame: &mut Frame<'_>, area: Rect, app: &App) {
+    let Some(view) = SummaryView::new(app, area) else {
+        frame.render_widget(
+            Paragraph::new("対象を表示できません。画面を広げてください。")
+                .wrap(Wrap { trim: false }),
+            area,
+        );
+        return;
+    };
+    let offset = app.summary_offset.min(view.max_offset());
+    if area.height >= 15 {
+        draw_section(frame, centered_area(area, 88), "設定内容の確認");
+    }
+    let mut footer = area;
+    footer.y = view.viewport.y + usize::from(view.viewport.height).min(view.details.len()) as u16;
+    footer.height = area.bottom() - footer.y;
+    let hint = if view.max_offset() > 0 {
+        format!(
+            "上下キーでスクロール  {} / {}",
+            offset + 1,
+            view.max_offset() + 1
+        )
+    } else {
+        String::new()
+    };
+    let rows = view
+        .details
+        .into_iter()
+        .skip(offset)
+        .take(usize::from(view.viewport.height))
+        .collect::<Vec<_>>();
     frame.render_widget(
-        Paragraph::new(rows)
-            .style(Style::default().bg(Palette::BACKGROUND))
-            .wrap(Wrap { trim: false }),
-        summary_area,
+        Paragraph::new(rows).style(Style::default().fg(Palette::INK)),
+        view.viewport,
     );
+    let mut fixed = view.fixed;
+    fixed.insert(0, Line::styled(hint, Style::default().fg(Palette::MUTED)));
+    let width = fixed.iter().map(Line::width).max().unwrap_or_default() as u16;
+    frame.render_widget(Paragraph::new(fixed), centered_area(footer, width.max(88)));
 }
 
 fn parse_lsblk_pairs(record: &str) -> HashMap<String, String> {
@@ -1438,8 +1530,15 @@ mod navigation {
     }
 
     fn press(app: &mut App, keys: &[KeyCode]) {
+        press_at(app, keys, 80, 24);
+    }
+
+    fn press_at(app: &mut App, keys: &[KeyCode], w: u16, h: u16) {
         for &key in keys {
-            app.handle_key(KeyEvent::new(key, KeyModifiers::NONE));
+            app.handle_key(
+                KeyEvent::new(key, KeyModifiers::NONE),
+                Rect::new(0, 0, w, h),
+            );
         }
     }
 
@@ -1594,5 +1693,80 @@ mod navigation {
         ] {
             assert!(parse_disks(&row.replace(from, to)).is_empty());
         }
+    }
+
+    #[test]
+    fn empty_refresh_does_not_restore_first_visit() {
+        let mut app = app(Screen::Hostname);
+        app.read_disks = || vec![disks().remove(0)];
+        press(&mut app, &[Enter, Enter]);
+        assert!(app.screen == Screen::Summary);
+        app.read_disks = Vec::new;
+        press(&mut app, &[Enter, Esc]);
+        assert!(app.screen == Screen::Hostname);
+        app.read_disks = || vec![disks().remove(1)];
+        press(&mut app, &[Enter, Enter, Enter]);
+        assert!(app.screen == Screen::Disk && app.current_disk().is_none());
+        press(&mut app, &[Down, Enter, Enter]);
+        assert!(app.screen == Screen::Summary);
+        assert_eq!(app.current_disk().unwrap().path, "/dev/vdb");
+        assert!(app.notice.as_deref().unwrap().contains("確認しました"));
+    }
+
+    #[test]
+    fn long_username_keeps_target_and_warning_visible() {
+        let mut app = app(Screen::Hostname);
+        app.username = format!("{}tail", "a".repeat(556));
+        assert!(valid_username(&app.username));
+        press(&mut app, &[Enter, Down, Enter]);
+        for (w, h) in [(60, 22), (80, 24), (60, 18)] {
+            let page = render(&app, w, h);
+            assert!(
+                page.contains("ユーザー名")
+                    && (page.contains("tail") || page.contains("スクロール")),
+                "{page}"
+            );
+            assert!(
+                page.contains("/dev/vdb") && page.contains("消去します。"),
+                "{page}"
+            );
+            press_at(&mut app, &[Down; 16], w, h);
+            let end = render(&app, w, h);
+            assert!(
+                end.contains("tail")
+                    && end.contains("/dev/vdb")
+                    && end.contains("Model-b")
+                    && end.contains("消去します。"),
+                "{end}"
+            );
+            press_at(&mut app, &[Up; 16], w, h);
+            assert_eq!(render(&app, w, h), page);
+            press_at(&mut app, &[Enter], w, h);
+            assert!(app.notice.as_deref().unwrap().contains("確認しました"));
+            press_at(&mut app, &[Up], w, h);
+        }
+    }
+
+    #[test]
+    fn resizing_requires_a_visible_target_before_confirmation() {
+        let mut app = app(Screen::Hostname);
+        app.read_disks = || {
+            let mut fresh = disks();
+            fresh[0].path = format!("/dev/{}end", "a".repeat(36));
+            fresh
+        };
+        press(&mut app, &[Enter, Enter]);
+        for (w, h) in [(59, 22), (80, 17), (60, 22)] {
+            assert!(render(&app, w, h).contains("広げてください"));
+            press_at(&mut app, &[Enter], w, h);
+            assert!(app.notice.is_none());
+        }
+        let page = render(&app, 80, 24);
+        assert!(
+            page.contains("end") && page.contains("消去します。"),
+            "{page}"
+        );
+        press_at(&mut app, &[Enter], 80, 24);
+        assert!(app.notice.as_deref().unwrap().contains("確認しました"));
     }
 }
