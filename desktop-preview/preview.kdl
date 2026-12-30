@@ -1,0 +1,22 @@
+hotkey-overlay { skip-at-startup; }
+spawn-at-startup "python3" "panel.py"
+blur {
+    passes 2
+    offset 2
+    noise 0
+    saturation 1
+}
+layer-rule {
+    match namespace="^yohaku-overlay$"
+    background-effect {
+        blur true
+        xray false
+    }
+}
+layout {
+    default-column-width { proportion 1.0; }
+}
+binds {
+    Ctrl+Shift+F12 repeat=false { spawn "python3" "panel.py" "show"; }
+    Ctrl+Shift+F10 repeat=false { quit skip-confirmation=true; }
+}
